@@ -5,8 +5,8 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniversalPrint.Agent.Configuration;
-using UniversalPrint.Agent.Models;
-using UniversalPrint.Agent.Native;
+using UniversalPrint.Shared.Models;
+using UniversalPrint.Shared.Native;
 
 namespace UniversalPrint.Agent.Spooler;
 

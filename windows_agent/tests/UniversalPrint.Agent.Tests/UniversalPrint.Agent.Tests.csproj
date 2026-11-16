@@ -16,7 +16,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\UniversalPrint.Shared\UniversalPrint.Shared.csproj" />
     <ProjectReference Include="..\..\src\UniversalPrint.Agent\UniversalPrint.Agent.csproj" />
+    <ProjectReference Include="..\..\src\UniversalPrint.Host\UniversalPrint.Host.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,4 +1,4 @@
-using UniversalPrint.Agent.Models;
+using UniversalPrint.Shared.Models;
 
 namespace UniversalPrint.Agent.Spooler;
 

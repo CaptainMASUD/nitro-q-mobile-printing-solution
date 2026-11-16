@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace UniversalPrint.Agent.Models;
+namespace UniversalPrint.Shared.Models;
 
 public class DiscoveryResponse
 {

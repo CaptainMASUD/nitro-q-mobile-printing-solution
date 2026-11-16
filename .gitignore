@@ -20,6 +20,8 @@ windows_agent/src/**/bin/
 windows_agent/src/**/obj/
 windows_agent/tests/**/bin/
 windows_agent/tests/**/obj/
+windows_agent/installer/staging/
+windows_agent/installer/output/
 !windows_agent/bin/SumatraPDF.exe
 *.user
 *.suo

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace UniversalPrint.Agent.Models;
+namespace UniversalPrint.Shared.Models;
 
 public class PrinterInfo
 {
@@ -24,4 +24,10 @@ public class PrinterInfo
 
     [JsonPropertyName("status")]
     public string Status { get; set; } = "Normal";
+
+    [JsonPropertyName("isOnline")]
+    public bool IsOnline { get; set; } = true;
+
+    [JsonPropertyName("printerType")]
+    public string PrinterType { get; set; } = "Local"; // Local, Network, USB, Virtual
 }

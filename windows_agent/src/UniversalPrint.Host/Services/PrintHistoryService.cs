@@ -1,0 +1,107 @@
+using System.IO;
+using System.Text.Json;
+using UniversalPrint.Shared.Common;
+using UniversalPrint.Shared.Models;
+
+namespace UniversalPrint.Host.Services;
+
+public interface IPrintHistoryService
+{
+    Task<List<PrintJobRecord>> GetHistoryAsync();
+    Task RecordJobAsync(PrintJobRecord record);
+    Task ClearHistoryAsync();
+}
+
+public class PrintHistoryService : IPrintHistoryService
+{
+    private readonly string _historyFilePath;
+    private readonly object _lock = new();
+
+    public PrintHistoryService()
+    {
+        var dataDir = Environment.ExpandEnvironmentVariables(AgentConstants.DefaultDataDirectory);
+        Directory.CreateDirectory(dataDir);
+        _historyFilePath = Path.Combine(dataDir, AgentConstants.PrintHistoryFileName);
+    }
+
+    public async Task<List<PrintJobRecord>> GetHistoryAsync()
+    {
+        return await Task.Run(() =>
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    if (File.Exists(_historyFilePath))
+                    {
+                        var json = File.ReadAllText(_historyFilePath);
+                        var list = JsonSerializer.Deserialize<List<PrintJobRecord>>(json);
+                        if (list != null)
+                        {
+                            return list.OrderByDescending(j => j.SubmittedAt).ToList();
+                        }
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+                return [];
+            }
+        });
+    }
+
+    public async Task RecordJobAsync(PrintJobRecord record)
+    {
+        await Task.Run(() =>
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var list = new List<PrintJobRecord>();
+                    if (File.Exists(_historyFilePath))
+                    {
+                        var json = File.ReadAllText(_historyFilePath);
+                        list = JsonSerializer.Deserialize<List<PrintJobRecord>>(json) ?? [];
+                    }
+
+                    list.Insert(0, record);
+                    // Keep last 200 jobs
+                    if (list.Count > 200)
+                    {
+                        list = list.Take(200).ToList();
+                    }
+
+                    var serialized = JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = true });
+                    File.WriteAllText(_historyFilePath, serialized);
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        });
+    }
+
+    public async Task ClearHistoryAsync()
+    {
+        await Task.Run(() =>
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    if (File.Exists(_historyFilePath))
+                    {
+                        File.Delete(_historyFilePath);
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        });
+    }
+}

@@ -1,0 +1,123 @@
+<UserControl x:Class="UniversalPrint.Host.Views.DashboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:conv="clr-namespace:UniversalPrint.Host.Converters"
+             mc:Ignorable="d" 
+             d:DesignHeight="600" d:DesignWidth="800">
+    <UserControl.Resources>
+        <conv:StatusToColorConverter x:Key="StatusToColor" />
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+        <StackPanel>
+            <!-- Header Title -->
+            <TextBlock Text="System Dashboard" Style="{StaticResource HeaderTitle}" />
+            <TextBlock Text="Overview of Universal Print background service, queues, devices and shares" Style="{StaticResource HeaderSubtitle}" />
+
+            <!-- Service Status Hero Card -->
+            <Border Style="{StaticResource CardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Windows Service: " Foreground="{StaticResource BrushTextSecondary}" FontSize="14" VerticalAlignment="Center" />
+                            <Border CornerRadius="12" Padding="10,3" Margin="8,0,0,0" Background="#1A10B981" BorderBrush="{Binding ServiceStatus, Converter={StaticResource StatusToColor}}" BorderThickness="1">
+                                <TextBlock Text="{Binding ServiceStatus}" Foreground="{Binding ServiceStatus, Converter={StaticResource StatusToColor}}" FontWeight="Bold" FontSize="13" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="The Windows Agent runs as a background service, independent of this management dashboard." Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Start Service" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Command="{Binding StartServiceCommand}" />
+                        <Button Content="Stop Service" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Command="{Binding StopServiceCommand}" />
+                        <Button Content="Restart" Style="{StaticResource OutlineButton}" Margin="0,0,8,0" Command="{Binding RestartServiceCommand}" />
+                        <Button Content="Refresh" Style="{StaticResource OutlineButton}" Command="{Binding RefreshCommand}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Metrics Grid -->
+            <Grid Margin="0,10,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Metric 1: Installed Printers -->
+                <Border Grid.Column="0" Style="{StaticResource StatCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="PRINTERS" Foreground="{StaticResource BrushTextMuted}" FontSize="11" FontWeight="Bold" />
+                        <TextBlock Text="{Binding PrinterCount}" Foreground="{StaticResource BrushTextPrimary}" FontSize="28" FontWeight="Bold" Margin="0,4" />
+                        <TextBlock Text="Detected queues" Foreground="{StaticResource BrushTextSecondary}" FontSize="11" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Metric 2: Paired Devices -->
+                <Border Grid.Column="1" Style="{StaticResource StatCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="PAIRED CLIENTS" Foreground="{StaticResource BrushTextMuted}" FontSize="11" FontWeight="Bold" />
+                        <TextBlock Text="{Binding PairedDevicesCount}" Foreground="{StaticResource BrushTextPrimary}" FontSize="28" FontWeight="Bold" Margin="0,4" />
+                        <TextBlock Text="Authorized devices" Foreground="{StaticResource BrushTextSecondary}" FontSize="11" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Metric 3: Active PIN -->
+                <Border Grid.Column="2" Style="{StaticResource StatCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="PAIRING PIN" Foreground="{StaticResource BrushTextMuted}" FontSize="11" FontWeight="Bold" />
+                        <TextBlock Text="{Binding ActivePairingCode}" Foreground="{StaticResource BrushPrimaryLight}" FontSize="24" FontWeight="Bold" Margin="0,4" />
+                        <TextBlock Text="8-digit authorization" Foreground="{StaticResource BrushTextSecondary}" FontSize="11" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Metric 4: Shared Folders -->
+                <Border Grid.Column="3" Style="{StaticResource StatCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="SMB SHARES" Foreground="{StaticResource BrushTextMuted}" FontSize="11" FontWeight="Bold" />
+                        <TextBlock Text="{Binding ShareCount}" Foreground="{StaticResource BrushTextPrimary}" FontSize="28" FontWeight="Bold" Margin="0,4" />
+                        <TextBlock Text="Network file shares" Foreground="{StaticResource BrushTextSecondary}" FontSize="11" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Network Details Card -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="Host Connection Endpoints" Style="{StaticResource CardTitle}" />
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Preferred LAN IP" Foreground="{StaticResource BrushTextMuted}" FontSize="11" />
+                            <TextBlock Text="{Binding LocalIp}" Foreground="{StaticResource BrushTextPrimary}" FontWeight="SemiBold" FontSize="15" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="HTTPS Port (Kestrel)" Foreground="{StaticResource BrushTextMuted}" FontSize="11" />
+                            <TextBlock Text="9123" Foreground="{StaticResource BrushTextPrimary}" FontWeight="SemiBold" FontSize="15" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="UDP Discovery Port" Foreground="{StaticResource BrushTextMuted}" FontSize="11" />
+                            <TextBlock Text="9124" Foreground="{StaticResource BrushTextPrimary}" FontWeight="SemiBold" FontSize="15" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Status bar message -->
+            <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="4,8,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

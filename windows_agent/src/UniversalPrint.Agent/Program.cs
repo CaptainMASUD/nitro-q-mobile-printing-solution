@@ -1,7 +1,7 @@
 using System.Net;
 using UniversalPrint.Agent.Configuration;
 using UniversalPrint.Agent.Discovery;
-using UniversalPrint.Agent.Models;
+using UniversalPrint.Shared.Models;
 using UniversalPrint.Agent.Security;
 using UniversalPrint.Agent.Spooler;
 

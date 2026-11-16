@@ -1,0 +1,73 @@
+<UserControl x:Class="UniversalPrint.Host.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" 
+             d:DesignHeight="600" d:DesignWidth="800">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+        <StackPanel>
+            <!-- Header -->
+            <TextBlock Text="Application Settings" Style="{StaticResource HeaderTitle}" />
+            <TextBlock Text="Configure Windows startup, system tray behavior and background agent paths" Style="{StaticResource HeaderSubtitle}" />
+
+            <!-- System Integration Card -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="System Integration &amp; Tray" Style="{StaticResource CardTitle}" />
+
+                    <CheckBox Content="Launch Universal Print Host automatically at Windows user login" IsChecked="{Binding StartWithWindows}" Foreground="{StaticResource BrushTextPrimary}" FontSize="13" Margin="0,8,0,12" />
+                    <CheckBox Content="Minimize to System Tray when closing the dashboard window" IsChecked="{Binding MinimizeToTrayOnClose}" Foreground="{StaticResource BrushTextPrimary}" FontSize="13" Margin="0,0,0,12" />
+                    <CheckBox Content="Start application minimized in the system tray" IsChecked="{Binding StartMinimized}" Foreground="{StaticResource BrushTextPrimary}" FontSize="13" Margin="0,0,0,4" />
+                </StackPanel>
+            </Border>
+
+            <!-- Port Configuration Card -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="Agent Ports Configuration" Style="{StaticResource CardTitle}" />
+
+                    <Grid Margin="0,8,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                            <TextBlock Text="Local HTTPS Port" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="0,0,0,4" />
+                            <TextBox Text="{Binding AgentPort}" Background="{StaticResource BrushBackground}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="8,6" FontSize="13" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="UDP Broadcast Discovery Port" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="0,0,0,4" />
+                            <TextBox Text="{Binding DiscoveryPort}" Background="{StaticResource BrushBackground}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="8,6" FontSize="13" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Agent Storage Directory Card -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="Agent Data Directory" Style="{StaticResource CardTitle}" />
+                    <TextBlock Text="Location where TLS certificates, encryption keys and vault data are stored." Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,0,8" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding DataDirectory}" Background="{StaticResource BrushBackground}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="8,6" FontSize="13" />
+                        <Button Grid.Column="1" Content="Open Folder" Style="{StaticResource OutlineButton}" Margin="8,0,0,0" Command="{Binding OpenDataDirCommand}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Save Toolbar -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="Save Settings" Style="{StaticResource PrimaryButton}" Command="{Binding SaveSettingsCommand}" />
+            </StackPanel>
+
+            <!-- Status bar -->
+            <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="4,8,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

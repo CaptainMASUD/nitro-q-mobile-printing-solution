@@ -1,0 +1,110 @@
+<UserControl x:Class="UniversalPrint.Host.Views.PairingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:conv="clr-namespace:UniversalPrint.Host.Converters"
+             mc:Ignorable="d" 
+             d:DesignHeight="650" d:DesignWidth="800">
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+        <StackPanel>
+            <!-- Header -->
+            <TextBlock Text="Device Pairing &amp; Authorization" Style="{StaticResource HeaderTitle}" />
+            <TextBlock Text="Pair Android mobile clients using the instant QR code or the 8-digit numeric PIN" Style="{StaticResource HeaderSubtitle}" />
+
+            <!-- Pairing Card (Hero) -->
+            <Border Style="{StaticResource CardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- QR Code Image -->
+                    <Border Grid.Column="0" Background="White" CornerRadius="8" Padding="12" Margin="0,0,24,0" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Image Source="{Binding QrCodeImage}" Width="160" Height="160" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    </Border>
+
+                    <!-- PIN & Instructions -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="AUTHENTICATION PIN" Foreground="{StaticResource BrushTextMuted}" FontSize="11" FontWeight="Bold" />
+                        <TextBlock Text="{Binding FormattedPin}" Foreground="{StaticResource BrushPrimaryLight}" FontSize="36" FontWeight="Bold" Margin="0,4,0,8" />
+
+                        <TextBlock Text="1. Open the Universal Print app on your Android device." Foreground="{StaticResource BrushTextSecondary}" FontSize="13" Margin="0,0,0,4" />
+                        <TextBlock Text="2. Tap 'Add Windows' and scan this QR code or enter the 8-digit PIN." Foreground="{StaticResource BrushTextSecondary}" FontSize="13" Margin="0,0,0,16" />
+
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Copy PIN" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Command="{Binding CopyPinCommand}" />
+                            <Button Content="Rotate PIN" Style="{StaticResource OutlineButton}" Margin="0,0,8,0" Command="{Binding RotatePinCommand}" />
+                            <Button Content="Copy Pairing Link" Style="{StaticResource OutlineButton}" Margin="0,0,8,0" Command="{Binding CopyUrlCommand}" />
+                            <Button Content="Refresh" Style="{StaticResource OutlineButton}" Command="{Binding RefreshCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Paired Devices List Header -->
+            <Grid Margin="0,16,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Authorized Connected Devices" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="Revoke Selected Device" Style="{StaticResource DangerButton}" Command="{Binding RevokeDeviceCommand}" />
+            </Grid>
+
+            <!-- Paired Devices ListView -->
+            <ListView ItemsSource="{Binding PairedDevices}" SelectedItem="{Binding SelectedDevice}" MinHeight="180">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Mobile Phone Icon -->
+                            <Border Grid.Column="0" Width="42" Height="42" CornerRadius="8" Background="#1A3B82F6" BorderBrush="{StaticResource BrushPrimaryLight}" BorderThickness="1" Margin="0,0,14,0" VerticalAlignment="Center">
+                                <TextBlock Text="📱" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+
+                            <!-- Device Details -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding DeviceName}" Foreground="{StaticResource BrushTextPrimary}" FontWeight="SemiBold" FontSize="14" />
+                                    <Border Margin="8,0,0,0" Padding="6,2" CornerRadius="4" Background="#1A10B981" BorderBrush="{StaticResource BrushSuccess}" BorderThickness="1">
+                                        <TextBlock Text="PAIRED" Foreground="{StaticResource BrushSuccess}" FontSize="9" FontWeight="Bold" />
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBlock Text="IP: " Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
+                                    <TextBlock Text="{Binding RemoteIp}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,16,0" />
+
+                                    <TextBlock Text="Paired: " Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
+                                    <TextBlock Text="{Binding PairedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,16,0" />
+
+                                    <TextBlock Text="ID: " Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
+                                    <TextBlock Text="{Binding DeviceId}" Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Token Status -->
+                            <Border Grid.Column="2" VerticalAlignment="Center" Padding="8,4" CornerRadius="12" Background="#11FFFFFF" BorderBrush="{StaticResource BrushSuccess}" BorderThickness="1">
+                                <TextBlock Text="Active Token" Foreground="{StaticResource BrushSuccess}" FontSize="12" />
+                            </Border>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <!-- Status message -->
+            <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="4,8,0,0" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

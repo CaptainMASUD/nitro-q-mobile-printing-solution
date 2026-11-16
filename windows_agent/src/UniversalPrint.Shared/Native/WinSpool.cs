@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 
-namespace UniversalPrint.Agent.Native;
+namespace UniversalPrint.Shared.Native;
 
-internal static partial class WinSpool
+public static partial class WinSpool
 {
     public const int PRINTER_ENUM_DEFAULT = 0x00000001;
     public const int PRINTER_ENUM_LOCAL = 0x00000002;
@@ -21,10 +21,10 @@ internal static partial class WinSpool
     public const int PRINTER_STATUS_MANUAL_FEED = 0x00000020;
     public const int PRINTER_STATUS_PAPER_PROBLEM = 0x00000040;
     public const int PRINTER_STATUS_OFFLINE = 0x00000080;
-    public const int PRINTER_STATUS_IO_ACTIVE = 0x00000100;
-    public const int PRINTER_STATUS_BUSY = 0x00000200;
-    public const int PRINTER_STATUS_PRINTING = 0x00000400;
-    public const int PRINTER_STATUS_OUTPUT_BIN_FULL = 0x00000800;
+    public const int PRINTER_STATUS_IO_ACTIVE = 0x00001000;
+    public const int PRINTER_STATUS_BUSY = 0x00002000;
+    public const int PRINTER_STATUS_PRINTING = 0x00004000;
+    public const int PRINTER_STATUS_OUTPUT_BIN_FULL = 0x00008000;
     public const int PRINTER_STATUS_NOT_AVAILABLE = 0x00001000;
     public const int PRINTER_STATUS_WAITING = 0x00002000;
     public const int PRINTER_STATUS_PROCESSING = 0x00004000;
@@ -94,6 +94,18 @@ internal static partial class WinSpool
         public ushort wMinute;
         public ushort wSecond;
         public ushort wMilliseconds;
+
+        public DateTime ToDateTime()
+        {
+            try
+            {
+                return new DateTime(wYear, wMonth, wDay, wHour, wMinute, wSecond, wMilliseconds, DateTimeKind.Utc);
+            }
+            catch
+            {
+                return DateTime.UtcNow;
+            }
+        }
     }
 
     [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
@@ -110,6 +122,9 @@ internal static partial class WinSpool
     public static extern bool GetDefaultPrinter(
         [Out] System.Text.StringBuilder pszBuffer,
         ref uint pcchBuffer);
+
+    [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
+    public static extern bool SetDefaultPrinter(string pszPrinter);
 
     [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
     public static extern bool OpenPrinter(
