@@ -1,0 +1,11 @@
+using UniversalPrint.Agent.Models;
+
+namespace UniversalPrint.Agent.Spooler;
+
+public interface IPrintService
+{
+    Task<List<PrinterInfo>> GetPrintersAsync(CancellationToken ct = default);
+    Task<PrinterStatusResponse> GetPrinterStatusAsync(string printerName, CancellationToken ct = default);
+    Task<PrintJobResponse> PrintPdfAsync(string printerName, string jobName, Stream pdfStream, long contentLength, CancellationToken ct = default);
+    Task<bool> IsSpoolerServiceRunningAsync(CancellationToken ct = default);
+}

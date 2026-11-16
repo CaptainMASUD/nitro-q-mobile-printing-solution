@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/UniversalPrint.Agent/UniversalPrint.Agent.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UniversalPrint.Agent.Tests/UniversalPrint.Agent.Tests.csproj" />
+  </Folder>
+</Solution>

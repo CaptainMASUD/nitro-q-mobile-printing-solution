@@ -14,7 +14,7 @@ Uint8List _createMockDocx(String xmlBody) {
   final bytes = utf8.encode(fullXml);
   archive.addFile(ArchiveFile('word/document.xml', bytes.length, bytes));
   final zipEncoder = ZipEncoder();
-  return Uint8List.fromList(zipEncoder.encode(archive)!);
+  return Uint8List.fromList(zipEncoder.encode(archive));
 }
 
 void main() {
@@ -165,7 +165,7 @@ void main() {
       final archive = Archive();
       final bytes = utf8.encode('dummy');
       archive.addFile(ArchiveFile('some_other_file.txt', bytes.length, bytes));
-      final zip = Uint8List.fromList(ZipEncoder().encode(archive)!);
+      final zip = Uint8List.fromList(ZipEncoder().encode(archive));
 
       expect(
         () => DocumentService.extractDocxText(zip),

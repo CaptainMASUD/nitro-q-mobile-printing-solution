@@ -1,0 +1,27 @@
+using System.Text.Json.Serialization;
+
+namespace UniversalPrint.Agent.Models;
+
+public class PrinterInfo
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("shareName")]
+    public string ShareName { get; set; } = string.Empty;
+
+    [JsonPropertyName("driverName")]
+    public string DriverName { get; set; } = string.Empty;
+
+    [JsonPropertyName("portName")]
+    public string PortName { get; set; } = string.Empty;
+
+    [JsonPropertyName("isDefault")]
+    public bool IsDefault { get; set; }
+
+    [JsonPropertyName("isShared")]
+    public bool IsShared { get; set; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "Normal";
+}

@@ -1,0 +1,224 @@
+param(
+    [int]$TestPort = 9126,
+    [int]$TestDiscoveryPort = 9127
+)
+
+$ErrorActionPreference = "Stop"
+
+# Configure TLS 1.2 and bypass certificate validation for self-signed agent cert
+if (-not ([System.Management.Automation.PSTypeName]'TrustAllCertsPolicy').Type) {
+    Add-Type @"
+    using System.Net;
+    using System.Net.Security;
+    using System.Security.Cryptography.X509Certificates;
+    public class TrustAllCertsPolicy {
+        public static void Enable() {
+            ServicePointManager.ServerCertificateValidationCallback = delegate { return true; };
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        }
+    }
+"@
+}
+[TrustAllCertsPolicy]::Enable()
+
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$agentDir = Split-Path -Parent $scriptDir
+$dllPath = Join-Path $agentDir "src\UniversalPrint.Agent\bin\Debug\net10.0-windows\UniversalPrintAgent.dll"
+$dotnet = "C:\Users\MASUD\AppData\Local\Microsoft\dotnet\dotnet.exe"
+if (-not (Test-Path $dotnet)) { $dotnet = "dotnet" }
+
+Write-Host "Building agent project first..." -ForegroundColor Yellow
+$proj = Join-Path $agentDir "src\UniversalPrint.Agent\UniversalPrint.Agent.csproj"
+& $dotnet build "$proj" -c Debug | Out-Null
+
+$testDataDir = Join-Path $env:TEMP "UPAgent_LiveTest_$([Guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path $testDataDir -Force | Out-Null
+
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host " RUNNING .NET 10 WINDOWS AGENT LIVE INTEGRATION TESTS" -ForegroundColor Cyan
+Write-Host " Test Port: $TestPort (HTTPS), Test Discovery: $TestDiscoveryPort" -ForegroundColor Cyan
+Write-Host "==========================================================" -ForegroundColor Cyan
+
+$process = $null
+
+try {
+    # 1. Start Agent Process
+    Write-Host "[1/8] Starting Agent process on port $TestPort..." -ForegroundColor Yellow
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $dotnet
+    $psi.Arguments = "`"$dllPath`" --port $TestPort --discovery-port $TestDiscoveryPort --data-dir `"$testDataDir`""
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+
+    $process = [System.Diagnostics.Process]::Start($psi)
+
+    # Poll /discover until ready
+    $baseUrl = "https://127.0.0.1:$TestPort"
+    $ready = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 400
+        if ($process.HasExited) {
+            $err = $process.StandardError.ReadToEnd()
+            $out = $process.StandardOutput.ReadToEnd()
+            throw "Agent process exited prematurely with code $($process.ExitCode). Stderr: $err. Stdout: $out"
+        }
+        
+        try {
+            $resp = Invoke-WebRequest -Uri "$baseUrl/discover" -Method Get -TimeoutSec 1 -UseBasicParsing -ErrorAction Stop
+            if ($resp.StatusCode -eq 200) {
+                $ready = $true
+                break
+            }
+        } catch {}
+    }
+
+    if (-not $ready) {
+        $err = $process.StandardError.ReadToEnd()
+        $out = $process.StandardOutput.ReadToEnd()
+        throw "Agent failed to start within 16 seconds. Stderr: $err. Stdout: $out"
+    }
+    Write-Host "  -> Agent is running and listening on $baseUrl." -ForegroundColor Green
+
+    # Retrieve pairing code from pairing.code file
+    $codeFile = Join-Path $testDataDir "pairing.code"
+    if (-not (Test-Path $codeFile)) {
+        throw "pairing.code file was not generated in $testDataDir"
+    }
+    $pairingCode = (Get-Content $codeFile).Trim()
+    Write-Host "  -> Captured active pairing code: $pairingCode" -ForegroundColor Cyan
+
+    # 2. Test GET /discover
+    Write-Host "[2/8] Testing GET /discover..." -ForegroundColor Yellow
+    $discoverResp = Invoke-RestMethod -Uri "$baseUrl/discover" -Method Get -UseBasicParsing
+    if ($discoverResp.service -ne "Universal Print Connector") { throw "Invalid service name: $($discoverResp.service)" }
+    if ($discoverResp.version -ne "2.0.0") { throw "Invalid version: $($discoverResp.version)" }
+    if ($discoverResp.tls -ne $true) { throw "TLS flag must be true." }
+    if (-not $discoverResp.certificateSha256 -or $discoverResp.certificateSha256.Length -ne 95) {
+        throw "Invalid SHA-256 fingerprint: $($discoverResp.certificateSha256)"
+    }
+    Write-Host "  -> PASSED: Service is '$($discoverResp.service)' v$($discoverResp.version), Cert: $($discoverResp.certificateSha256.Substring(0, 20))..." -ForegroundColor Green
+
+    # 3. Test POST /pair with invalid code (HTTP 401 verification)
+    Write-Host "[3/8] Testing POST /pair with invalid code (rejection check)..." -ForegroundColor Yellow
+    try {
+        Invoke-RestMethod -Uri "$baseUrl/pair" -Method Post -Headers @{
+            "X-Pairing-Code" = "00000000"; "X-Device-Id" = "test-client-01"; "X-Device-Name" = "Test Device"
+        } -UseBasicParsing
+        throw "Pairing should have failed with invalid code!"
+    } catch {
+        $ex = $_.Exception
+        $statusCode = if ($ex.Response) { [int]$ex.Response.StatusCode } else { 0 }
+        if ($statusCode -ne 401) {
+            throw "Expected HTTP 401, got $statusCode ($ex)"
+        }
+    }
+    Write-Host "  -> PASSED: Invalid pairing code rejected with HTTP 401." -ForegroundColor Green
+
+    # 4. Test POST /pair with valid code
+    Write-Host "[4/8] Testing POST /pair with valid code ($pairingCode)..." -ForegroundColor Yellow
+    $pairResult = Invoke-RestMethod -Uri "$baseUrl/pair" -Method Post -Headers @{
+        "X-Pairing-Code" = $pairingCode
+        "X-Device-Id" = "live-test-device-01"
+        "X-Device-Name" = "Integration Test Client"
+    } -UseBasicParsing
+
+    if ($pairResult.success -ne $true -or -not $pairResult.authToken -or -not $pairResult.authToken.StartsWith("UPD-")) {
+        throw "Pairing failed: $($pairResult | ConvertTo-Json)"
+    }
+    $token = $pairResult.authToken
+    Write-Host "  -> PASSED: Paired successfully! Auth Token: $($token.Substring(0, 15))..." -ForegroundColor Green
+
+    # 5. Test GET /health (Unauthenticated & Authenticated)
+    Write-Host "[5/8] Testing GET /health..." -ForegroundColor Yellow
+    try {
+        Invoke-RestMethod -Uri "$baseUrl/health" -Method Get -UseBasicParsing
+        throw "Unauthenticated health check should have failed with HTTP 401"
+    } catch {
+        $ex = $_.Exception
+        $statusCode = if ($ex.Response) { [int]$ex.Response.StatusCode } else { 0 }
+        if ($statusCode -ne 401) {
+            throw "Expected HTTP 401 for unauthenticated request, got $statusCode"
+        }
+    }
+
+    $health = Invoke-RestMethod -Uri "$baseUrl/health" -Method Get -Headers @{
+        "Authorization" = "Bearer $token"
+    } -UseBasicParsing
+
+    if ($health.status -ne "healthy" -and $health.status -ne "degraded") {
+        throw "Unexpected health status: $($health.status)"
+    }
+    if ($health.authenticated -ne $true) { throw "Authenticated flag must be true" }
+    Write-Host "  -> PASSED: Health is '$($health.status)', Spooler: $($health.spoolerService), Printers: $($health.printerCount)" -ForegroundColor Green
+
+    # 6. Test GET /printers
+    Write-Host "[6/8] Testing GET /printers..." -ForegroundColor Yellow
+    $printersResp = Invoke-RestMethod -Uri "$baseUrl/printers" -Method Get -Headers @{
+        "Authorization" = "Bearer $token"
+    } -UseBasicParsing
+
+    if ($null -eq $printersResp.printers) {
+        throw "Printers response missing 'printers' array."
+    }
+    Write-Host "  -> PASSED: Retrieved $($printersResp.printers.Count) Windows printer queue(s)." -ForegroundColor Green
+    foreach ($p in $printersResp.printers) {
+        Write-Host "     - $($p.name) (Driver: $($p.driverName), Port: $($p.portName), Default: $($p.isDefault))" -ForegroundColor Gray
+    }
+
+    # 7. Test GET /status
+    Write-Host "[7/8] Testing GET /status..." -ForegroundColor Yellow
+    if ($printersResp.printers.Count -gt 0) {
+        $firstPrinter = $printersResp.printers[0].name
+        $statusResp = Invoke-RestMethod -Uri "$baseUrl/status?printer=$([Uri]::EscapeDataString($firstPrinter))" -Method Get -Headers @{
+            "Authorization" = "Bearer $token"
+        } -UseBasicParsing
+
+        if ($statusResp.printer -ne $firstPrinter) {
+            throw "Printer name mismatch in status: $($statusResp.printer) vs $firstPrinter"
+        }
+        Write-Host "  -> PASSED: Status for '$firstPrinter': $($statusResp.printerStatus), Online: $($statusResp.isOnline)" -ForegroundColor Green
+    } else {
+        Write-Host "  -> SKIPPED (No local printers installed on this machine)" -ForegroundColor Yellow
+    }
+
+    # 8. Test POST /print with non-PDF bytes (validation check)
+    Write-Host "[8/8] Testing POST /print (rejection of non-PDF bytes)..." -ForegroundColor Yellow
+    $dummyTarget = if ($printersResp.printers.Count -gt 0) { $printersResp.printers[0].name } else { "TestPrinter" }
+    $badBytes = [System.Text.Encoding]::UTF8.GetBytes("NOT_A_VALID_PDF_STREAM")
+
+    try {
+        $wr = [System.Net.HttpWebRequest]::Create("$baseUrl/print?printer=$([Uri]::EscapeDataString($dummyTarget))")
+        $wr.Method = "POST"
+        $wr.ContentType = "application/pdf"
+        $wr.Headers.Add("Authorization", "Bearer $token")
+        $wr.ContentLength = $badBytes.Length
+        $stream = $wr.GetRequestStream()
+        $stream.Write($badBytes, 0, $badBytes.Length)
+        $stream.Close()
+        $resp = $wr.GetResponse()
+        throw "Print should have been rejected for non-PDF payload!"
+    } catch [System.Net.WebException] {
+        $statusCode = [int]$_.Exception.Response.StatusCode
+        if ($statusCode -ne 400) {
+            throw "Expected HTTP 400 Bad Request, got $statusCode"
+        }
+    }
+    Write-Host "  -> PASSED: Non-PDF payload correctly rejected with HTTP 400 Bad Request." -ForegroundColor Green
+
+    Write-Host "==========================================================" -ForegroundColor Cyan
+    Write-Host " ALL LIVE INTEGRATION TESTS PASSED SUCCESSFULLY! (8/8)" -ForegroundColor Green
+    Write-Host "==========================================================" -ForegroundColor Cyan
+}
+finally {
+    if ($process -and -not $process.HasExited) {
+        Write-Host "Stopping test agent process..." -ForegroundColor Gray
+        $process.Kill()
+        $process.WaitForExit(3000)
+    }
+
+    if (Test-Path $testDataDir) {
+        Remove-Item -Path $testDataDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
