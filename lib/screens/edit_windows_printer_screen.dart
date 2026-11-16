@@ -77,23 +77,25 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
   }
 
   Future<void> _loadCredentials() async {
-    if (widget.current != null) {
-      final pwd = await widget.controller.getPrinterPassword(widget.current!.id);
-      if (pwd != null && mounted) {
-        setState(() => _passwordCtrl.text = pwd);
-      }
-      if (_selectedHostId != null && _tokenCtrl.text.isEmpty) {
+    try {
+      if (widget.current != null) {
+        final pwd = await widget.controller.getPrinterPassword(widget.current!.id);
+        if (pwd != null && mounted) {
+          setState(() => _passwordCtrl.text = pwd);
+        }
+        if (_selectedHostId != null && _tokenCtrl.text.isEmpty) {
+          final token = await widget.controller.getHostAuthToken(_selectedHostId!);
+          if (token != null && token.isNotEmpty && mounted) {
+            setState(() => _tokenCtrl.text = token);
+          }
+        }
+      } else if (_selectedHostId != null && _tokenCtrl.text.isEmpty) {
         final token = await widget.controller.getHostAuthToken(_selectedHostId!);
         if (token != null && token.isNotEmpty && mounted) {
           setState(() => _tokenCtrl.text = token);
         }
       }
-    } else if (_selectedHostId != null && _tokenCtrl.text.isEmpty) {
-      final token = await widget.controller.getHostAuthToken(_selectedHostId!);
-      if (token != null && token.isNotEmpty && mounted) {
-        setState(() => _tokenCtrl.text = token);
-      }
-    }
+    } catch (_) {}
   }
 
   @override
@@ -331,7 +333,8 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                     if (widget.controller.hosts.isNotEmpty) ...[
                       _sectionHeader('PRINT HOST PROFILE'),
                       DropdownButtonFormField<String?>(
-                        initialValue: _selectedHostId,
+                        key: ValueKey(widget.controller.hosts.any((h) => h.id == _selectedHostId) ? _selectedHostId : null),
+                        initialValue: widget.controller.hosts.any((h) => h.id == _selectedHostId) ? _selectedHostId : null,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Windows Print Host',
@@ -420,7 +423,8 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                           message: 'Auto-detect installed Windows printer queues',
                           child: FilledButton.tonal(
                             style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+                              minimumSize: const Size(0, 52),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                             ),
                             onPressed: _fetchingQueues ? null : _fetchQueues,

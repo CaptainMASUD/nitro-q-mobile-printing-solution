@@ -119,14 +119,14 @@ class _UniversalPrintAppState extends State<UniversalPrintApp> {
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(50),
+            minimumSize: const Size(0, 50),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(50),
+            minimumSize: const Size(0, 50),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             side: BorderSide(color: Colors.black.withValues(alpha: 0.12), width: 1.2),
             textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
@@ -201,14 +201,14 @@ class _UniversalPrintAppState extends State<UniversalPrintApp> {
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(50),
+            minimumSize: const Size(0, 50),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(50),
+            minimumSize: const Size(0, 50),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             side: BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 1.2),
             textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
