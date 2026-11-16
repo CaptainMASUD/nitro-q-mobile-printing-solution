@@ -41,6 +41,7 @@ Source: "staging\host\*"; DestDir: "{app}\host"; Flags: ignoreversion recursesub
 Source: "staging\agent\*"; DestDir: "{app}\agent"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Shared Native Dependencies
 Source: "..\bin\SumatraPDF.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "..\bin\SumatraPDF.exe"; DestDir: "{app}\agent\bin"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName} Management Host"; Filename: "{app}\host\{#MyAppExeName}"
@@ -50,9 +51,11 @@ Name: "{autodesktop}\{#MyAppName} Host"; Filename: "{app}\host\{#MyAppExeName}";
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "UniversalPrintHost"; ValueData: """{app}\host\{#MyAppExeName}"" --minimized"; Tasks: startwithwindows
 
 [Run]
-; 1. Register Windows Service
+; 1. Register or update Windows Service
 Filename: "sc.exe"; Parameters: "create UniversalPrintAgent binPath= ""{app}\agent\{#MyServiceExeName}"" start= auto DisplayName= ""Universal Print Windows Agent"""; Flags: runhidden
+Filename: "sc.exe"; Parameters: "config UniversalPrintAgent binPath= ""{app}\agent\{#MyServiceExeName}"" start= auto DisplayName= ""Universal Print Windows Agent"""; Flags: runhidden
 Filename: "sc.exe"; Parameters: "description UniversalPrintAgent ""Provides secure HTTPS local printing, discovery, and device pairing for Universal Print clients."""; Flags: runhidden
+Filename: "sc.exe"; Parameters: "failure UniversalPrintAgent reset= 86400 actions= restart/60000/restart/60000/none/0"; Flags: runhidden
 
 ; 2. Add Firewall Rules (LocalSubnet)
 Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""Universal Print Agent HTTPS"" dir=in action=allow protocol=TCP localport=9123 profile=private,domain"; Flags: runhidden
@@ -72,3 +75,14 @@ Filename: "sc.exe"; Parameters: "delete UniversalPrintAgent"; Flags: runhidden
 ; Remove firewall rules
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Universal Print Agent HTTPS"""; Flags: runhidden
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Universal Print Discovery UDP"""; Flags: runhidden
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  // Stop existing service and host before copying binaries
+  Exec('net.exe', 'stop UniversalPrintAgent', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM UniversalPrintHost.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
+end;

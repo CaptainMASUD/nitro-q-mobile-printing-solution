@@ -63,26 +63,50 @@ public class PairingViewModel : ViewModelBase
 
         RotatePinCommand = new AsyncRelayCommand(async () =>
         {
-            StatusMessage = "Rotating PIN via secure Agent IPC...";
-            await _pairingManager.RotateCodeAsync();
-            await RefreshAsync();
-            StatusMessage = "Generated new pairing PIN.";
+            try
+            {
+                StatusMessage = "Rotating PIN via secure Agent IPC...";
+                await _pairingManager.RotateCodeAsync();
+                await RefreshAsync();
+                StatusMessage = "Generated new pairing PIN.";
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                StatusMessage = "Action Denied: Administrator privileges required.";
+                System.Windows.MessageBox.Show(ex.Message, "Administrator Elevation Required", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Could not rotate PIN: {ex.Message}";
+            }
         });
 
         RevokeDeviceCommand = new AsyncRelayCommand(async () =>
         {
             if (SelectedDevice == null) return;
             var name = SelectedDevice.DeviceName;
-            StatusMessage = $"Revoking '{name}' via Agent...";
-            var success = await _pairingManager.RevokeDeviceAsync(SelectedDevice.DeviceId);
-            if (success)
+            try
             {
-                await RefreshAsync();
-                StatusMessage = $"Revoked device '{name}'. Auth token invalidated.";
+                StatusMessage = $"Revoking '{name}' via Agent...";
+                var success = await _pairingManager.RevokeDeviceAsync(SelectedDevice.DeviceId);
+                if (success)
+                {
+                    await RefreshAsync();
+                    StatusMessage = $"Revoked device '{name}'. Auth token invalidated.";
+                }
+                else
+                {
+                    StatusMessage = $"Failed to revoke device. Ensure Windows Agent is running.";
+                }
             }
-            else
+            catch (UnauthorizedAccessException ex)
             {
-                StatusMessage = $"Failed to revoke device. Ensure Windows Agent is running.";
+                StatusMessage = "Action Denied: Administrator privileges required.";
+                System.Windows.MessageBox.Show(ex.Message, "Administrator Elevation Required", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Could not revoke device: {ex.Message}";
             }
         }, () => SelectedDevice != null);
 

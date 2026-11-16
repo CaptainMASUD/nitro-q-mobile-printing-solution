@@ -234,7 +234,7 @@ try {
     Write-Host "  -> PASSED: Admin devices endpoint returned $($adminDevices.Count) paired device(s)." -ForegroundColor Green
 
     # 10. Test /admin rejection without X-Admin-Token
-    Write-Host "[10/10] Testing /admin rejection without admin token..." -ForegroundColor Yellow
+    Write-Host "[10/11] Testing /admin rejection without admin token..." -ForegroundColor Yellow
     try {
         $unauthAdmin = Invoke-RestMethod -Uri "$baseUrl/admin/status" -Method Get -UseBasicParsing
         throw "Expected HTTP 401 Unauthorized for unauthenticated admin access!"
@@ -246,8 +246,53 @@ try {
     }
     Write-Host "  -> PASSED: Unauthenticated admin request correctly rejected with HTTP 401 Unauthorized." -ForegroundColor Green
 
+    # 11. Test Secure Windows Named Pipe IPC (UniversalPrint.Ipc)
+    Write-Host "[11/11] Testing Local Windows Named Pipe IPC (\\.\pipe\UniversalPrint.Ipc)..." -ForegroundColor Yellow
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream(".", "UniversalPrint.Ipc", [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
+    $pipe.Connect(5000)
+    $writer = New-Object System.IO.StreamWriter($pipe, [System.Text.Encoding]::UTF8)
+    $writer.AutoFlush = $true
+    $reader = New-Object System.IO.StreamReader($pipe, [System.Text.Encoding]::UTF8)
+
+    # Test IPC status query
+    $ipcStatusReq = @{ id = "test-ipc-status"; action = "status" } | ConvertTo-Json -Compress
+    $writer.WriteLine($ipcStatusReq)
+    $ipcStatusRespRaw = $reader.ReadLine()
+    $ipcStatusResp = $ipcStatusRespRaw | ConvertFrom-Json
+
+    if (-not $ipcStatusResp.success) {
+        throw "Named Pipe status query failed: $($ipcStatusResp.error) - $($ipcStatusResp.message)"
+    }
+    $statusData = $ipcStatusResp.dataJson | ConvertFrom-Json
+    if ($statusData.service -ne "Universal Print Windows Agent") {
+        throw "Unexpected Named Pipe service name: $($statusData.service)"
+    }
+    Write-Host "  -> PASSED: Named Pipe IPC status returned: $($statusData.service), pairing code: $($statusData.pairingCode)" -ForegroundColor Green
+
+    # Test IPC rotate pairing code query (Role-based access check)
+    $ipcRotateReq = @{ id = "test-ipc-rotate"; action = "rotate_pairing_code" } | ConvertTo-Json -Compress
+    $writer.WriteLine($ipcRotateReq)
+    $ipcRotateRespRaw = $reader.ReadLine()
+    $ipcRotateResp = $ipcRotateRespRaw | ConvertFrom-Json
+
+    $isCurrentAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isCurrentAdmin) {
+        if (-not $ipcRotateResp.success) {
+            throw "Named Pipe rotate PIN failed for administrator: $($ipcRotateResp.error)"
+        }
+        $rotateData = $ipcRotateResp.dataJson | ConvertFrom-Json
+        Write-Host "  -> PASSED: Named Pipe IPC elevated action rotated code to: $($rotateData.newCode)" -ForegroundColor Green
+    } else {
+        if ($ipcRotateResp.error -ne "AccessDenied") {
+            throw "Expected AccessDenied for non-elevated user, got: $($ipcRotateResp.error)"
+        }
+        Write-Host "  -> PASSED: Named Pipe IPC correctly enforced least-privilege: standard user blocked with AccessDenied." -ForegroundColor Green
+    }
+
+    $pipe.Dispose()
+
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host " ALL LIVE INTEGRATION TESTS PASSED SUCCESSFULLY! (10/10)" -ForegroundColor Green
+    Write-Host " ALL LIVE INTEGRATION TESTS PASSED SUCCESSFULLY! (11/11)" -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Cyan
 }
 finally {

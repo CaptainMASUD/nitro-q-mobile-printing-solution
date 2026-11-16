@@ -1,7 +1,7 @@
 <Window x:Class="UniversalPrint.Host.Views.AddShareDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Create New SMB Share" Height="400" Width="500"
+        Title="Create New SMB Share" Height="470" Width="500"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="{StaticResource BrushBackground}">
@@ -30,6 +30,9 @@
                 <ComboBoxItem Content="Read &amp; Write (Authenticated Users can upload and modify)" />
                 <ComboBoxItem Content="Full Control (Administrative approval required)" />
             </ComboBox>
+
+            <TextBlock Text="Granted User / Group" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="0,0,0,4" />
+            <TextBox x:Name="TxtGrantee" Text="Authenticated Users" Background="{StaticResource BrushCard}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="8" Margin="0,0,0,12" FontSize="13" />
 
             <TextBlock Text="Description (Optional)" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="0,0,0,4" />
             <TextBox x:Name="TxtDescription" Background="{StaticResource BrushCard}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="8" Margin="0,0,0,18" FontSize="13" />

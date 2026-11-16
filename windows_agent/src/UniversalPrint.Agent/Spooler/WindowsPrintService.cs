@@ -416,6 +416,7 @@ public class WindowsPrintService : IPrintService
 
         var candidates = new List<string>
         {
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "bin", "SumatraPDF.exe")),
             Path.Combine(AppContext.BaseDirectory, "bin", "SumatraPDF.exe"),
             Path.Combine(AppContext.BaseDirectory, "SumatraPDF.exe"),
             Path.Combine(Directory.GetCurrentDirectory(), "windows_agent", "bin", "SumatraPDF.exe"),

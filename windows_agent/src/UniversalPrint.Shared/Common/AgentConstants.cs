@@ -15,6 +15,7 @@ public static class AgentConstants
     public const string CertificateFileName = "connector.pfx";
     public const string PrintHistoryFileName = "history.json";
     public const string AdminTokenFileName = "admin.token";
+    public const string NamedPipeName = "UniversalPrint.Ipc";
 
     public const string RegistryRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public const string AppRunValueName = "UniversalPrintHost";

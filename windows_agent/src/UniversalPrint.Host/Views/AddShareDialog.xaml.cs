@@ -10,6 +10,7 @@ public partial class AddShareDialog : Window
     public string ShareName { get; private set; } = string.Empty;
     public string FolderPath { get; private set; } = string.Empty;
     public string ShareDescription { get; private set; } = string.Empty;
+    public string Grantee { get; private set; } = "Authenticated Users";
     public ShareAccessLevel AccessLevel { get; private set; } = ShareAccessLevel.ReadOnly;
 
     public AddShareDialog()
@@ -49,9 +50,16 @@ public partial class AddShareDialog : Window
             return;
         }
 
+        if (WindowsSmbShareManager.IsSystemOrSensitiveDirectory(TxtFolderPath.Text.Trim(), out var blockedReason))
+        {
+            MessageBox.Show(this, $"Security Restriction:\n{blockedReason}", "Prohibited Folder", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
         ShareName = TxtShareName.Text.Trim();
         FolderPath = TxtFolderPath.Text.Trim();
         ShareDescription = TxtDescription.Text.Trim();
+        Grantee = string.IsNullOrWhiteSpace(TxtGrantee.Text) ? "Authenticated Users" : TxtGrantee.Text.Trim();
 
         AccessLevel = CmbAccessLevel.SelectedIndex switch
         {

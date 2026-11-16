@@ -101,4 +101,65 @@ public class HostTests : IDisposable
         Assert.Contains("port=9123", payload);
         Assert.Contains("cert=AA%3ABB%3ACC%3ADD%3AEE", payload);
     }
+
+    [Fact]
+    public void SmbShareSecurity_BlocksSensitiveSystemFolders()
+    {
+        // 1. Root of drive
+        Assert.True(WindowsSmbShareManager.IsSystemOrSensitiveDirectory(@"C:\", out var rootReason));
+        Assert.NotNull(rootReason);
+        Assert.Contains("root", rootReason, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Windows folder
+        var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        Assert.True(WindowsSmbShareManager.IsSystemOrSensitiveDirectory(winDir, out var winReason));
+        Assert.NotNull(winReason);
+
+        // 3. System32 subfolder
+        var sys32 = Path.Combine(winDir, "System32");
+        Assert.True(WindowsSmbShareManager.IsSystemOrSensitiveDirectory(sys32, out var sysReason));
+        Assert.NotNull(sysReason);
+
+        // 4. Program Files
+        var progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        Assert.True(WindowsSmbShareManager.IsSystemOrSensitiveDirectory(progFiles, out var pfReason));
+        Assert.NotNull(pfReason);
+
+        // 5. AppData Local
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        Assert.True(WindowsSmbShareManager.IsSystemOrSensitiveDirectory(appData, out var adReason));
+        Assert.NotNull(adReason);
+
+        // 6. Safe user folder in Documents must be permitted
+        var docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var safeDir = Path.Combine(docsDir, "UniversalPrintSharedDocs");
+        Assert.False(WindowsSmbShareManager.IsSystemOrSensitiveDirectory(safeDir, out var safeReason));
+        Assert.Null(safeReason);
+    }
+
+    [Fact]
+    public void IpcMessages_SerializeAndDeserializeCorrectly()
+    {
+        var req = new IpcRequest
+        {
+            Action = IpcActions.RevokeDevice,
+            Parameter = "android-device-99"
+        };
+
+        var json = System.Text.Json.JsonSerializer.Serialize(req);
+        var deserialized = System.Text.Json.JsonSerializer.Deserialize<IpcRequest>(json);
+
+        Assert.NotNull(deserialized);
+        Assert.Equal(IpcActions.RevokeDevice, deserialized.Action);
+        Assert.Equal("android-device-99", deserialized.Parameter);
+
+        var resp = IpcResponse.Ok(req.Id, "{\"newCode\":\"87654321\"}", "Success");
+        var respJson = System.Text.Json.JsonSerializer.Serialize(resp);
+        var respDeserialized = System.Text.Json.JsonSerializer.Deserialize<IpcResponse>(respJson);
+
+        Assert.NotNull(respDeserialized);
+        Assert.True(respDeserialized.Success);
+        Assert.Equal(req.Id, respDeserialized.Id);
+        Assert.Contains("87654321", respDeserialized.DataJson);
+    }
 }

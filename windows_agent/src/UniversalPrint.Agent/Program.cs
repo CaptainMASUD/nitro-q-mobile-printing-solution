@@ -46,6 +46,7 @@ builder.Services.AddSingleton<ICertificateService, CertificateService>();
 builder.Services.AddSingleton<ITokenVault, DpapiTokenVault>();
 builder.Services.AddSingleton<IPrintService, WindowsPrintService>();
 builder.Services.AddHostedService<UdpDiscoveryBroadcaster>();
+builder.Services.AddHostedService<UniversalPrint.Agent.Ipc.NamedPipeIpcServer>();
 
 // 4. Configure Kestrel HTTPS with Self-Signed Certificate
 builder.WebHost.ConfigureKestrel((context, serverOptions) =>
@@ -268,8 +269,25 @@ app.MapPost("/print", async (HttpContext ctx, string? printer, string? jobName, 
 // ==========================================
 static bool AuthenticateAdminRequest(HttpContext ctx, ITokenVault vault)
 {
+    // Reject forwarded proxy requests explicitly to prevent reverse proxy spoofing
+    if (ctx.Request.Headers.ContainsKey("X-Forwarded-For") || ctx.Request.Headers.ContainsKey("Forwarded"))
+    {
+        return false;
+    }
+
     var ip = ctx.Connection.RemoteIpAddress;
-    if (ip != null && !System.Net.IPAddress.IsLoopback(ip))
+    if (ip == null)
+    {
+        return false;
+    }
+
+    // Normalize IPv4-mapped IPv6 loopback (e.g. ::ffff:127.0.0.1)
+    if (ip.IsIPv4MappedToIPv6)
+    {
+        ip = ip.MapToIPv4();
+    }
+
+    if (!System.Net.IPAddress.IsLoopback(ip))
     {
         return false;
     }

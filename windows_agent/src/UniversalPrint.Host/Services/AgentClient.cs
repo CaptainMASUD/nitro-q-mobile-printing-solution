@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Pipes;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -28,6 +29,8 @@ public class AgentClient : IAgentClient
 {
     private readonly HttpClient _httpClient;
     private readonly string _dataDir;
+    private string _cachedPairingCode = "--------";
+    private string _cachedFingerprint = "Unavailable";
 
     public AgentClient()
     {
@@ -48,6 +51,39 @@ public class AgentClient : IAgentClient
             Timeout = TimeSpan.FromSeconds(5)
         };
     }
+
+    #region Named Pipe IPC
+
+    private async Task<IpcResponse?> SendIpcRequestAsync(string action, string? parameter = null, int timeoutMs = 2500)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+
+        try
+        {
+            using var pipeClient = new NamedPipeClientStream(".", AgentConstants.NamedPipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            using var cts = new CancellationTokenSource(timeoutMs);
+            await pipeClient.ConnectAsync(cts.Token);
+
+            using var writer = new StreamWriter(pipeClient, Encoding.UTF8, leaveOpen: true) { AutoFlush = true };
+            using var reader = new StreamReader(pipeClient, Encoding.UTF8, leaveOpen: true);
+
+            var req = new IpcRequest { Action = action, Parameter = parameter };
+            await writer.WriteLineAsync(JsonSerializer.Serialize(req));
+
+            var line = await reader.ReadLineAsync(cts.Token);
+            if (string.IsNullOrWhiteSpace(line)) return null;
+
+            return JsonSerializer.Deserialize<IpcResponse>(line);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    #endregion
+
+    #region HTTP Admin Token Fallback
 
     private string? GetAdminToken()
     {
@@ -75,8 +111,19 @@ public class AgentClient : IAgentClient
         }
     }
 
+    #endregion
+
     public async Task<bool> IsAgentRespondingAsync(int port = 9123)
     {
+        // 1. Try secure Named Pipe IPC first
+        var ipc = await SendIpcRequestAsync(IpcActions.GetStatus, timeoutMs: 1500);
+        if (ipc != null && ipc.Success)
+        {
+            UpdateCachedStatusFromIpc(ipc.DataJson);
+            return true;
+        }
+
+        // 2. Fallback to HTTPS loopback
         try
         {
             var res = await _httpClient.GetAsync($"https://127.0.0.1:{port}/discover");
@@ -90,6 +137,46 @@ public class AgentClient : IAgentClient
 
     public async Task<DiscoveryResponse?> GetDiscoveryAsync(int port = 9123)
     {
+        // 1. Try Named Pipe IPC first
+        var ipc = await SendIpcRequestAsync(IpcActions.GetStatus);
+        if (ipc != null && ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(ipc.DataJson);
+                var root = doc.RootElement;
+                var service = root.TryGetProperty("service", out var s) ? s.GetString() ?? "" : "";
+                var version = root.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
+                var machine = root.TryGetProperty("machineName", out var m) ? m.GetString() ?? "" : "";
+                var os = root.TryGetProperty("os", out var o) ? o.GetString() ?? "" : "";
+                var pairedCount = root.TryGetProperty("pairedDeviceCount", out var pc) ? pc.GetInt32() : 0;
+                var cert = root.TryGetProperty("certSha256", out var c) ? c.GetString() ?? "" : "";
+
+                if (root.TryGetProperty("pairingCode", out var code))
+                {
+                    _cachedPairingCode = code.GetString() ?? _cachedPairingCode;
+                }
+                if (!string.IsNullOrWhiteSpace(cert))
+                {
+                    _cachedFingerprint = cert;
+                }
+
+                return new DiscoveryResponse
+                {
+                    Service = service,
+                    Version = version,
+                    MachineName = machine,
+                    Os = os,
+                    Paired = pairedCount > 0,
+                    RequiresPairing = true,
+                    Tls = true,
+                    CertificateSha256 = cert
+                };
+            }
+            catch { }
+        }
+
+        // 2. Fallback to HTTPS loopback
         try
         {
             return await _httpClient.GetFromJsonAsync<DiscoveryResponse>($"https://127.0.0.1:{port}/discover");
@@ -100,8 +187,32 @@ public class AgentClient : IAgentClient
         }
     }
 
+    private void UpdateCachedStatusFromIpc(string? dataJson)
+    {
+        if (string.IsNullOrWhiteSpace(dataJson)) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(dataJson);
+            if (doc.RootElement.TryGetProperty("pairingCode", out var code))
+            {
+                _cachedPairingCode = code.GetString() ?? _cachedPairingCode;
+            }
+            if (doc.RootElement.TryGetProperty("certSha256", out var cert))
+            {
+                var c = cert.GetString();
+                if (!string.IsNullOrWhiteSpace(c)) _cachedFingerprint = c;
+            }
+        }
+        catch { }
+    }
+
     public string GetActivePairingCode()
     {
+        if (_cachedPairingCode != "--------")
+        {
+            return _cachedPairingCode;
+        }
+
         try
         {
             var path = Path.Combine(_dataDir, AgentConstants.PairingCodeFileName);
@@ -110,19 +221,23 @@ public class AgentClient : IAgentClient
                 var code = File.ReadAllText(path).Trim();
                 if (code.Length == 8 && code.All(char.IsDigit))
                 {
+                    _cachedPairingCode = code;
                     return code;
                 }
             }
         }
-        catch
-        {
-            // ignore
-        }
-        return "--------";
+        catch { }
+
+        return _cachedPairingCode;
     }
 
     public string GetCertificateFingerprint()
     {
+        if (_cachedFingerprint != "Unavailable")
+        {
+            return _cachedFingerprint;
+        }
+
         try
         {
             var pfxPath = Path.Combine(_dataDir, AgentConstants.CertificateFileName);
@@ -130,18 +245,29 @@ public class AgentClient : IAgentClient
             {
                 var cert = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, "UniversalPrintLocalKey2026!");
                 var hash = cert.GetCertHash(HashAlgorithmName.SHA256);
-                return string.Join(":", hash.Select(b => b.ToString("X2")));
+                _cachedFingerprint = string.Join(":", hash.Select(b => b.ToString("X2")));
+                return _cachedFingerprint;
             }
         }
-        catch
-        {
-            // ignore
-        }
-        return "Unavailable";
+        catch { }
+
+        return _cachedFingerprint;
     }
 
     public async Task<List<PairedDevice>> GetPairedDevicesAsync(int port = 9123)
     {
+        // 1. Try Named Pipe IPC first
+        var ipc = await SendIpcRequestAsync(IpcActions.GetDevices);
+        if (ipc != null && ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<List<PairedDevice>>(ipc.DataJson) ?? [];
+            }
+            catch { }
+        }
+
+        // 2. Fallback to HTTPS loopback
         try
         {
             var req = new HttpRequestMessage(HttpMethod.Get, $"https://127.0.0.1:{port}/admin/devices");
@@ -153,16 +279,29 @@ public class AgentClient : IAgentClient
                 return await res.Content.ReadFromJsonAsync<List<PairedDevice>>() ?? [];
             }
         }
-        catch
-        {
-            // Fallback to read-only decryption if service is offline
-        }
+        catch { }
 
         return LoadVaultReadOnly();
     }
 
     public async Task<bool> RevokeDeviceAsync(string deviceId, int port = 9123)
     {
+        // 1. Try Named Pipe IPC first
+        var ipc = await SendIpcRequestAsync(IpcActions.RevokeDevice, deviceId);
+        if (ipc != null)
+        {
+            if (!ipc.Success && ipc.Error == "AccessDenied")
+            {
+                throw new UnauthorizedAccessException(ipc.Message ?? "Administrator privileges required to revoke device.");
+            }
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+            {
+                using var doc = JsonDocument.Parse(ipc.DataJson);
+                return doc.RootElement.TryGetProperty("success", out var s) && s.GetBoolean();
+            }
+        }
+
+        // 2. Fallback to HTTPS loopback
         try
         {
             var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/devices/revoke?deviceId={Uri.EscapeDataString(deviceId)}");
@@ -175,15 +314,33 @@ public class AgentClient : IAgentClient
                 return body.TryGetProperty("success", out var s) && s.GetBoolean();
             }
         }
-        catch
-        {
-            // ignore
-        }
+        catch { }
+
         return false;
     }
 
     public async Task<string> RotatePairingCodeAsync(int port = 9123)
     {
+        // 1. Try Named Pipe IPC first
+        var ipc = await SendIpcRequestAsync(IpcActions.RotatePairingCode);
+        if (ipc != null)
+        {
+            if (!ipc.Success && ipc.Error == "AccessDenied")
+            {
+                throw new UnauthorizedAccessException(ipc.Message ?? "Administrator privileges required to rotate pairing PIN.");
+            }
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+            {
+                using var doc = JsonDocument.Parse(ipc.DataJson);
+                if (doc.RootElement.TryGetProperty("newCode", out var codeProp))
+                {
+                    _cachedPairingCode = codeProp.GetString() ?? _cachedPairingCode;
+                    return _cachedPairingCode;
+                }
+            }
+        }
+
+        // 2. Fallback to HTTPS loopback
         try
         {
             var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/pairing/rotate");
@@ -195,19 +352,30 @@ public class AgentClient : IAgentClient
                 var body = await res.Content.ReadFromJsonAsync<JsonElement>();
                 if (body.TryGetProperty("newCode", out var codeProp))
                 {
-                    return codeProp.GetString() ?? GetActivePairingCode();
+                    _cachedPairingCode = codeProp.GetString() ?? GetActivePairingCode();
+                    return _cachedPairingCode;
                 }
             }
         }
-        catch
-        {
-            // ignore
-        }
+        catch { }
+
         return GetActivePairingCode();
     }
 
     public async Task<List<PrintJobRecord>> GetPrintJobsAsync(int port = 9123)
     {
+        // 1. Try Named Pipe IPC first
+        var ipc = await SendIpcRequestAsync(IpcActions.GetJobs);
+        if (ipc != null && ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<List<PrintJobRecord>>(ipc.DataJson) ?? [];
+            }
+            catch { }
+        }
+
+        // 2. Fallback to HTTPS loopback
         try
         {
             var req = new HttpRequestMessage(HttpMethod.Get, $"https://127.0.0.1:{port}/admin/jobs");
@@ -219,132 +387,139 @@ public class AgentClient : IAgentClient
                 return await res.Content.ReadFromJsonAsync<List<PrintJobRecord>>() ?? [];
             }
         }
-        catch
-        {
-            // Fallback: read directly from history.json
-        }
-
-        try
-        {
-            var historyFile = Path.Combine(_dataDir, AgentConstants.PrintHistoryFileName);
-            if (File.Exists(historyFile))
-            {
-                var json = File.ReadAllText(historyFile);
-                return JsonSerializer.Deserialize<List<PrintJobRecord>>(json) ?? [];
-            }
-        }
         catch { }
 
-        return [];
+        return new List<PrintJobRecord>();
     }
 
     public async Task ClearPrintJobsAsync(int port = 9123)
     {
+        // 1. Try Named Pipe IPC first
+        var ipc = await SendIpcRequestAsync(IpcActions.ClearJobs);
+        if (ipc != null && ipc.Success)
+        {
+            return;
+        }
+
+        // 2. Fallback to HTTPS loopback
         try
         {
             var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/jobs/clear");
             AttachAdminToken(req);
             await _httpClient.SendAsync(req);
         }
-        catch
-        {
-            try
-            {
-                var historyFile = Path.Combine(_dataDir, AgentConstants.PrintHistoryFileName);
-                if (File.Exists(historyFile))
-                {
-                    File.Delete(historyFile);
-                }
-            }
-            catch { }
-        }
+        catch { }
     }
 
     public async Task<PrintJobResponse> PrintTestPageAsync(string printerName, int port = 9123)
     {
-        try
+        var testPdf = GenerateVectorTestPdf(printerName);
+        var content = new ByteArrayContent(testPdf);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+
+        var token = GetOrCreateTestToken();
+
+        var request = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/print?printer={Uri.EscapeDataString(printerName)}&jobName={Uri.EscapeDataString("Universal Print Test Page")}")
         {
-            var pdfBytes = GenerateMinimalTestPdf(printerName);
-            var content = new ByteArrayContent(pdfBytes);
-            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+            Content = content
+        };
 
-            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/print?printer={Uri.EscapeDataString(printerName)}&jobName=Host_Test_Page");
-            req.Content = content;
-
-            // Use admin token for loopback test print
-            var adminToken = GetAdminToken();
-            if (!string.IsNullOrEmpty(adminToken))
-            {
-                req.Headers.Add("X-Admin-Token", adminToken);
-            }
-
-            var devices = await GetPairedDevicesAsync(port);
-            var token = devices.FirstOrDefault()?.AuthToken;
-            if (!string.IsNullOrEmpty(token))
-            {
-                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-            }
-
-            var res = await _httpClient.SendAsync(req);
-            if (res.IsSuccessStatusCode)
-            {
-                return await res.Content.ReadFromJsonAsync<PrintJobResponse>() ?? new PrintJobResponse { Success = true, Message = "Print submitted" };
-            }
-
-            return new PrintJobResponse
-            {
-                Success = false,
-                Error = $"Agent responded with HTTP {(int)res.StatusCode} ({res.ReasonPhrase})"
-            };
-        }
-        catch (Exception ex)
+        if (!string.IsNullOrEmpty(token))
         {
-            return new PrintJobResponse
-            {
-                Success = false,
-                Error = ex.Message
-            };
+            request.Headers.Add("X-Auth-Token", token);
         }
+
+        var response = await _httpClient.SendAsync(request);
+        var body = await response.Content.ReadFromJsonAsync<PrintJobResponse>();
+        return body ?? new PrintJobResponse
+        {
+            Success = response.IsSuccessStatusCode,
+            Printer = printerName,
+            Message = $"HTTP {response.StatusCode}"
+        };
+    }
+
+    private string? GetOrCreateTestToken()
+    {
+        var devices = LoadVaultReadOnly();
+        return devices.FirstOrDefault()?.AuthToken;
     }
 
     private List<PairedDevice> LoadVaultReadOnly()
     {
-        var list = new List<PairedDevice>();
         try
         {
             var vaultPath = Path.Combine(_dataDir, AgentConstants.DevicesVaultFileName);
-            if (File.Exists(vaultPath))
-            {
-                var encrypted = File.ReadAllBytes(vaultPath);
-                byte[] decrypted;
-                try
-                {
-                    decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.LocalMachine);
-                }
-                catch
-                {
-                    decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
-                }
+            if (!File.Exists(vaultPath)) return [];
 
-                var json = Encoding.UTF8.GetString(decrypted);
-                var devices = JsonSerializer.Deserialize<List<PairedDevice>>(json);
-                if (devices != null)
-                {
-                    list.AddRange(devices);
-                }
-            }
+            var encryptedBytes = File.ReadAllBytes(vaultPath);
+            if (encryptedBytes.Length == 0) return [];
+
+            var decryptedBytes = ProtectedData.Unprotect(
+                encryptedBytes,
+                null,
+                DataProtectionScope.LocalMachine);
+
+            var json = Encoding.UTF8.GetString(decryptedBytes);
+            return JsonSerializer.Deserialize<List<PairedDevice>>(json) ?? [];
         }
         catch
         {
-            // ignore
+            return [];
         }
-        return list;
     }
 
-    private static byte[] GenerateMinimalTestPdf(string printer)
+    private static byte[] GenerateVectorTestPdf(string printerName)
     {
-        var text = $"Universal Print Host Test Page\\nPrinter: {printer}\\nDate: {DateTime.Now:yyyy-MM-dd HH:mm:ss}";
-        var pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/MediaBox[0 0 595 842]/Parent 2 0 R/Resources<<>>/Contents 4 0 R>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 12 Tf 50 750 Td (" + text + ") Tj ET\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f\n0000000009 00000 n\n0000000052 00000 n\n0000000105 00000 n\n0000000199 00000 n\ntrailer<</Size 5/Root 1 0 R>>\nstartxref\n293\n%%EOF\n";
-        return Encoding.ASCII.GetBytes(pdf);
+        var content = new StringBuilder();
+        content.AppendLine("%PDF-1.4");
+        content.AppendLine("1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj");
+        content.AppendLine("2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj");
+        content.AppendLine("3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources <</Font <</F1 5 0 R>>>>>> endobj");
+        
+        var streamText = new StringBuilder();
+        streamText.AppendLine("BT");
+        streamText.AppendLine("/F1 22 Tf");
+        streamText.AppendLine("72 700 Td");
+        streamText.AppendLine("(Universal Print - Test Page) Tj");
+        streamText.AppendLine("/F1 12 Tf");
+        streamText.AppendLine("0 -36 Td");
+        streamText.AppendLine($"({EscapePdfText($"Printer: {printerName}")}) Tj");
+        streamText.AppendLine("0 -20 Td");
+        streamText.AppendLine($"({EscapePdfText($"Timestamp: {DateTime.Now:yyyy-MM-dd HH:mm:ss}")}) Tj");
+        streamText.AppendLine("0 -20 Td");
+        streamText.AppendLine($"({EscapePdfText($"Host: {Environment.MachineName}")}) Tj");
+        streamText.AppendLine("0 -20 Td");
+        streamText.AppendLine("(Engine: Universal Print Windows Agent C# .NET 10) Tj");
+        streamText.AppendLine("0 -20 Td");
+        streamText.AppendLine("(Status: Windows Spooler Verification Test Passed) Tj");
+        streamText.AppendLine("ET");
+
+        var streamBytes = Encoding.ASCII.GetBytes(streamText.ToString());
+        content.AppendLine($"4 0 obj <</Length {streamBytes.Length}>>");
+        content.AppendLine("stream");
+        content.Append(streamText);
+        content.AppendLine("endstream");
+        content.AppendLine("endobj");
+        content.AppendLine("5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj");
+        content.AppendLine("xref");
+        content.AppendLine("0 6");
+        content.AppendLine("0000000000 65535 f ");
+        content.AppendLine("0000000009 00000 n ");
+        content.AppendLine("0000000058 00000 n ");
+        content.AppendLine("0000000115 00000 n ");
+        content.AppendLine("0000000245 00000 n ");
+        content.AppendLine("0000000450 00000 n ");
+        content.AppendLine("trailer <</Size 6 /Root 1 0 R>>");
+        content.AppendLine("startxref");
+        content.AppendLine("520");
+        content.AppendLine("%%EOF");
+
+        return Encoding.ASCII.GetBytes(content.ToString());
+    }
+
+    private static string EscapePdfText(string text)
+    {
+        return text.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)");
     }
 }
