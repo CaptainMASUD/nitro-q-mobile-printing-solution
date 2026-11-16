@@ -1,0 +1,23 @@
+UNIVERSAL PRINT - FLUTTER ANDROID SOURCE
+
+1. Install Flutter, Android Studio / Android SDK, and Java 17.
+2. Open this folder in VS Code or Android Studio.
+3. Run these in the folder terminal:
+
+   flutter create --platforms=android --project-name universal_print .
+   flutter pub get
+   flutter analyze
+   flutter test
+   flutter run
+
+4. Build APK:
+   flutter build apk --release
+
+APK output: build/app/outputs/flutter-apk/app-release.apk
+
+Windows shortcut: scripts/BUILD_APK_WINDOWS.bat
+
+Important: this ZIP contains source, not a prebuilt APK. Direct Windows
+USB-shared/SMB spooler printer support is NOT implemented. PDF-native IPP
+printers and Android print-service-compatible printers are supported.
+Read README.md for detailed limitations and troubleshooting.

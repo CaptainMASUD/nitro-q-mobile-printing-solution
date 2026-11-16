@@ -1,0 +1,6 @@
+{
+  "port": 9123,
+  "discoveryPort": 9124,
+  "serverName": "UniversalPrintHost",
+  "listenAddress": "+"
+}

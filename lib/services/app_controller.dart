@@ -1,0 +1,260 @@
+import 'package:flutter/foundation.dart';
+import '../models/print_host.dart';
+import '../models/printer_device.dart';
+import '../models/print_record.dart';
+import 'app_storage.dart';
+import 'windows_connector_service.dart';
+
+class AppController extends ChangeNotifier {
+  AppController(this.storage);
+  final AppStorage storage;
+  List<PrinterDevice> printers = [];
+  List<PrintHost> hosts = [];
+  List<PrintRecord> history = [];
+  String? defaultPrinterId;
+  final ValueNotifier<bool> darkModeNotifier = ValueNotifier<bool>(false);
+  bool get darkMode => darkModeNotifier.value;
+  set darkMode(bool value) => darkModeNotifier.value = value;
+  bool loaded = false;
+
+  PrinterDevice? get defaultPrinter {
+    for (final p in printers) {
+      if (p.id == defaultPrinterId) return p;
+    }
+    return null;
+  }
+
+  Future<void> initialize() async {
+    final rawPrinters = await storage.getPrinters();
+    // Automatically deduplicate any existing printer records by host & share/queue
+    final seen = <String>{};
+    final deduped = <PrinterDevice>[];
+    for (final p in rawPrinters) {
+      final key = p.isIpp
+          ? 'ipp:${p.host.trim().toLowerCase()}:${p.port}:${p.path.trim().toLowerCase()}'
+          : 'smb:${p.host.trim().toLowerCase()}:${p.shareName.trim().toLowerCase()}';
+      if (seen.add(key)) {
+        deduped.add(p);
+      }
+    }
+    printers = deduped;
+
+    final loadedHosts = await storage.getHosts();
+    for (var i = 0; i < loadedHosts.length; i++) {
+      final token = await storage.getHostAuthToken(loadedHosts[i].id);
+      if (token != null && token.isNotEmpty) {
+        loadedHosts[i] = loadedHosts[i].copyWith(authToken: token);
+      }
+    }
+    hosts = loadedHosts;
+    history = await storage.getHistory();
+    defaultPrinterId = await storage.getDefaultPrinterId();
+    if (defaultPrinterId != null && !printers.any((p) => p.id == defaultPrinterId)) {
+      defaultPrinterId = printers.isNotEmpty ? printers.first.id : null;
+    }
+    darkMode = await storage.getDarkMode();
+    loaded = true;
+    notifyListeners();
+  }
+
+  // --- Printer Management ---
+
+  Future<void> savePrinter(PrinterDevice printer, {String? password}) async {
+    // If a printer with matching id OR matching host + shareName exists, update in-place to prevent duplicate cards
+    final pos = printers.indexWhere((p) =>
+        p.id == printer.id ||
+        (!p.isIpp &&
+            !printer.isIpp &&
+            p.host.trim().toLowerCase() == printer.host.trim().toLowerCase() &&
+            p.shareName.trim().toLowerCase() == printer.shareName.trim().toLowerCase()));
+
+    String effectiveId = printer.id;
+    if (pos >= 0) {
+      effectiveId = printers[pos].id;
+      printers[pos] = printer.copyWith(id: effectiveId);
+    } else {
+      printers.insert(0, printer);
+    }
+    defaultPrinterId ??= effectiveId;
+
+    final tasks = <Future<void>>[
+      storage.savePrinters(printers),
+      storage.setDefaultPrinterId(defaultPrinterId),
+    ];
+
+    if (password != null) {
+      tasks.add(storage.savePrinterPassword(effectiveId, password));
+    }
+    if (printer.authToken != null && printer.authToken!.isNotEmpty) {
+      tasks.add(storage.savePrinterAuthToken(effectiveId, printer.authToken!));
+    }
+
+    await Future.wait(tasks);
+    notifyListeners();
+  }
+
+  Future<void> removePrinter(String id) async {
+    printers.removeWhere((p) => p.id == id);
+    if (defaultPrinterId == id) {
+      defaultPrinterId = printers.isEmpty ? null : printers.first.id;
+      await storage.setDefaultPrinterId(defaultPrinterId);
+    }
+    await Future.wait([
+      storage.savePrinters(printers),
+      storage.deletePrinterPassword(id),
+      storage.deletePrinterAuthToken(id),
+    ]);
+    notifyListeners();
+  }
+
+  Future<String?> getPrinterPassword(String id) =>
+      storage.getPrinterPassword(id);
+
+  Future<void> setDefaultPrinter(String id) async {
+    defaultPrinterId = id;
+    await storage.setDefaultPrinterId(id);
+    notifyListeners();
+  }
+
+  Future<void> toggleFavorite(PrinterDevice printer) =>
+      savePrinter(printer.copyWith(isFavorite: !printer.isFavorite));
+
+  // --- Print Host Management ---
+
+  PrintHost? getHost(String id) {
+    for (final h in hosts) {
+      if (h.id == id) return h;
+    }
+    return null;
+  }
+
+  PrintHost? getHostForPrinter(PrinterDevice printer) {
+    if (printer.hostId != null && printer.hostId!.isNotEmpty) {
+      return getHost(printer.hostId!);
+    }
+    // Match by IP/hostname and connector port
+    for (final h in hosts) {
+      if (h.host == printer.host && h.port == printer.connectorPort) {
+        return h;
+      }
+    }
+    return null;
+  }
+
+  List<PrinterDevice> getPrintersForHost(String hostId) {
+    return printers.where((p) => p.hostId == hostId).toList();
+  }
+
+  Future<void> saveHost(PrintHost host, {String? authToken}) async {
+    final token = authToken ?? host.authToken;
+    final hostToSave = host.copyWith(authToken: token);
+    final pos = hosts.indexWhere((h) => h.id == host.id);
+    if (pos >= 0) {
+      hosts[pos] = hostToSave;
+    } else {
+      hosts.insert(0, hostToSave);
+    }
+
+    final tasks = <Future<void>>[
+      storage.saveHosts(hosts),
+    ];
+    if (token.isNotEmpty) {
+      tasks.add(storage.saveHostAuthToken(host.id, token));
+    }
+
+    await Future.wait(tasks);
+    notifyListeners();
+  }
+
+  Future<void> removeHost(String id) async {
+    hosts.removeWhere((h) => h.id == id);
+    // Unlink any printers referencing this host
+    for (var i = 0; i < printers.length; i++) {
+      if (printers[i].hostId == id) {
+        printers[i] = printers[i].copyWith(clearHostId: true);
+      }
+    }
+
+    await Future.wait([
+      storage.saveHosts(hosts),
+      storage.savePrinters(printers),
+      storage.deleteHostAuthToken(id),
+    ]);
+    notifyListeners();
+  }
+
+  Future<String?> getHostAuthToken(String hostId) =>
+      storage.getHostAuthToken(hostId);
+
+  Future<PrintHost> pairHost(PrintHost host, String pairingCode) async {
+    final deviceId = await storage.getOrCreateInstallationId();
+    final token = await const WindowsConnectorService().pairDevice(
+      host.host,
+      host.port,
+      pairingCode: pairingCode,
+      deviceId: deviceId,
+      deviceName: 'Universal Print Android',
+      certificateSha256: host.certificateSha256,
+    );
+    final paired = host.copyWith(
+      authToken: token,
+      secure: true,
+      status: HostHealthStatus.unknown,
+      statusMessage: 'Paired; health check required',
+    );
+    await saveHost(paired, authToken: token);
+    return paired;
+  }
+
+  Future<void> updateHostStatus(
+    String id,
+    HostHealthStatus status, {
+    String? message,
+    int? latencyMs,
+    String? osInfo,
+    String? version,
+    List<WindowsPrinterInfo>? discoveredPrinters,
+  }) async {
+    final pos = hosts.indexWhere((h) => h.id == id);
+    if (pos >= 0) {
+      hosts[pos] = hosts[pos].copyWith(
+        status: status,
+        statusMessage: message ?? hosts[pos].statusMessage,
+        latencyMs: latencyMs,
+        osInfo: osInfo ?? hosts[pos].osInfo,
+        version: version ?? hosts[pos].version,
+        lastChecked: DateTime.now(),
+        discoveredPrinters: discoveredPrinters ?? hosts[pos].discoveredPrinters,
+      );
+      await storage.saveHosts(hosts);
+      notifyListeners();
+    }
+  }
+
+  // --- History & Theme ---
+
+  Future<void> addRecord(PrintRecord record) async {
+    history.insert(0, record);
+    if (history.length > 100) history = history.take(100).toList();
+    await storage.saveHistory(history);
+    notifyListeners();
+  }
+
+  Future<void> clearHistory() async {
+    history.clear();
+    await storage.clearHistory();
+    notifyListeners();
+  }
+
+  Future<void> setDarkMode(bool value) async {
+    darkModeNotifier.value = value;
+    await storage.setDarkMode(value);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    darkModeNotifier.dispose();
+    super.dispose();
+  }
+}
