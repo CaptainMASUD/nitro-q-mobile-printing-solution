@@ -503,6 +503,9 @@ class _PrintShellState extends State<PrintShell> {
       final effective = await _resolveEffectivePrinter(device);
       final password = await widget.controller.getPrinterPassword(effective.id);
       final result = await smb.printPdf(effective, bytes, doc.name, password: password);
+      if (result['success'] != true) {
+        throw Exception(result['error'] as String? ?? 'SMB print job failed.');
+      }
       final bool verified = result['verified'] == true;
       final jobId = result['jobId'];
       await _history(
@@ -554,6 +557,9 @@ class _PrintShellState extends State<PrintShell> {
         final effective = await _resolveEffectivePrinter(device);
         final password = await widget.controller.getPrinterPassword(effective.id);
         final result = await smb.printTestPage(effective, password: password);
+        if (result['success'] != true) {
+          throw Exception(result['error'] as String? ?? 'Test page print failed.');
+        }
         final bool verified = result['verified'] == true;
         final jobId = result['jobId'];
         await _history(

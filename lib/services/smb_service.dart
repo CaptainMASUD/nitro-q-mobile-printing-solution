@@ -320,29 +320,15 @@ class SmbService {
       );
     }
 
-    // If an SMB-direct raw spool pipe is targeted, attempt direct pipe delivery:
-    Socket? spoolSocket;
-    try {
-      spoolSocket = await Socket.connect(
-        printer.host,
-        printer.port > 0 ? printer.port : 445,
-        timeout: const Duration(seconds: 6),
-      );
-
-      // Verify connection accepted
-      return {
-        'success': true,
-        'jobId': 'SMB-${DateTime.now().millisecondsSinceEpoch & 0xFFFF}',
-        'message': 'Job accepted by Windows SMB spooler on ${printer.host}',
-      };
-    } on SocketException catch (e) {
-      throw Exception('Failed to send print job to Windows SMB spooler: ${e.message}');
-    } finally {
-      try {
-        await spoolSocket?.close();
-        spoolSocket?.destroy();
-      } catch (_) {}
-    }
+    // Direct SMB2 raw spool pipe printing without the Windows Print Connector is not supported.
+    // Opening a TCP connection to port 445 does not establish an authenticated spooler session or render the document.
+    return {
+      'success': false,
+      'verified': false,
+      'jobId': null,
+      'error': 'Direct SMB spool pipe printing without the Windows Print Connector is not supported. '
+          'Please enable "Use Windows Print Connector" in printer settings to print to "${printer.name}" via the Windows driver.',
+    };
   }
 
   /// Generates and prints a test page.

@@ -114,7 +114,7 @@ void main() {
     });
   });
 
-  group('Host-based HP LaserJet M12a Direct SMB Prevention', () {
+  group('Direct SMB Non-Connector Safety & Error Handling', () {
     test('printPdf blocks raw PDF to host-based printer when connector is disabled', () async {
       final smb = SmbService();
       const printer = PrinterDevice(
@@ -133,6 +133,26 @@ void main() {
         () => smb.printPdf(printer, dummyPdf, 'test_job'),
         throwsA(isA<UnsupportedError>()),
       );
+    });
+
+    test('printPdf returns honest failure without fabricating job IDs for generic SMB printers', () async {
+      final smb = SmbService();
+      const printer = PrinterDevice(
+        id: 'generic-smb',
+        name: 'Generic PostScript Printer',
+        host: '127.0.0.1',
+        port: 445,
+        type: PrinterType.smb,
+        shareName: 'Generic_Shared_Queue',
+        useConnector: false,
+      );
+
+      final dummyPdf = Uint8List.fromList('%PDF-1.4 test'.codeUnits);
+      final result = await smb.printPdf(printer, dummyPdf, 'test_job');
+      expect(result['success'], isFalse);
+      expect(result['verified'], isFalse);
+      expect(result['jobId'], isNull);
+      expect(result['error'], contains('not supported'));
     });
   });
 }

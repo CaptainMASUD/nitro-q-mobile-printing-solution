@@ -22,7 +22,42 @@ class SelectedDocument {
 }
 
 class DocumentService {
+  DocumentService({
+    this.regularFont,
+    this.boldFont,
+  });
+
+  final pw.Font? regularFont;
+  final pw.Font? boldFont;
+
   static const acceptedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'txt', 'csv', 'docx'];
+
+  /// Checks if a string contains any Bengali script code points (U+0980 to U+09FF).
+  static bool containsBengali(String text) {
+    for (final rune in text.runes) {
+      if (rune >= 0x0980 && rune <= 0x09FF) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Normalizes common typographical Unicode characters (smart quotes, dashes, bullets)
+  /// to standard ASCII equivalents so that standard PDF Type1 fonts do not crash.
+  static String sanitizeTypography(String input) {
+    return input
+        .replaceAll('\u2018', "'") // left single quote
+        .replaceAll('\u2019', "'") // right single quote
+        .replaceAll('\u201C', '"') // left double quote
+        .replaceAll('\u201D', '"') // right double quote
+        .replaceAll('\u2013', '-') // en dash
+        .replaceAll('\u2014', '--') // em dash
+        .replaceAll('\u2026', '...') // ellipsis
+        .replaceAll('\u00A0', ' ') // non-breaking space
+        .replaceAll('\u2022', '*') // bullet
+        .replaceAll('\u25CF', '*') // black circle bullet
+        .replaceAll('\u200B', ''); // zero-width space
+  }
 
   Future<SelectedDocument?> choose() async {
     final result = await FilePicker.platform.pickFiles(
@@ -84,46 +119,90 @@ class DocumentService {
     if (content.trim().isEmpty) {
       throw const FormatException('No text was found to print.');
     }
+
+    // Check for Bengali complex script
+    if (containsBengali(content)) {
+      throw const FormatException(
+        'Bengali text detected: In-app vector PDF generation does not support complex Indic font shaping (matras and conjunct ligatures). '
+        'To print Bengali documents correctly:\n'
+        '1. Export the document directly as PDF from Microsoft Word or Google Docs, OR\n'
+        '2. Print using the Windows Print Connector with native Windows driver rendering.',
+      );
+    }
+
+    final effectiveText = regularFont != null ? content : sanitizeTypography(content);
     final pdf = pw.Document(compress: true);
     try {
       pdf.addPage(pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(32),
         build: (context) => [
-          pw.Text(content, style: const pw.TextStyle(fontSize: 10, lineSpacing: 3)),
+          pw.Text(
+            effectiveText,
+            style: regularFont != null
+                ? pw.TextStyle(font: regularFont, fontSize: 10, lineSpacing: 3)
+                : const pw.TextStyle(fontSize: 10, lineSpacing: 3),
+          ),
         ],
       ));
       return await pdf.save();
-    } catch (_) {
-      throw const FormatException(
-        'Cannot render this text. For Bengali or complex Word formatting, '
-        'export the original document as PDF first.',
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      throw FormatException(
+        'Cannot render this text to PDF ($e). '
+        'For complex formatting or non-Latin scripts, export the original document as PDF before printing.',
       );
     }
   }
 
-  String _extractDocxText(Uint8List bytes) {
+  /// Extracts text and basic layout structure from a DOCX (OpenXML) byte stream.
+  static String extractDocxText(Uint8List bytes) {
     try {
       final archive = ZipDecoder().decodeBytes(bytes);
       final file = archive.findFile('word/document.xml');
-      if (file == null) throw const FormatException('Not a DOCX document.');
+      if (file == null) {
+        throw const FormatException('Not a valid DOCX document (missing word/document.xml).');
+      }
       final data = file.readBytes();
-      if (data == null) throw const FormatException('Word document is unreadable.');
+      if (data == null) {
+        throw const FormatException('Word document is unreadable.');
+      }
       final xml = XmlDocument.parse(utf8.decode(data, allowMalformed: true));
       final buffer = StringBuffer();
       for (final paragraph in xml.descendants.whereType<XmlElement>().where(
         (node) => node.name.local == 'p',
       )) {
-        final content = paragraph.descendants
-            .whereType<XmlElement>()
-            .where((node) => node.name.local == 't')
-            .map((node) => node.innerText)
-            .join();
-        if (content.isNotEmpty) buffer.writeln(content);
+        final pBuffer = StringBuffer();
+        for (final elem in paragraph.descendants.whereType<XmlElement>()) {
+          switch (elem.name.local) {
+            case 't':
+              pBuffer.write(elem.innerText);
+              break;
+            case 'tab':
+              pBuffer.write('    ');
+              break;
+            case 'br':
+            case 'cr':
+              pBuffer.writeln();
+              break;
+            case 'noBreakHyphen':
+              pBuffer.write('-');
+              break;
+          }
+        }
+        final line = pBuffer.toString().trimRight();
+        if (line.isNotEmpty) {
+          buffer.writeln(line);
+        }
       }
       return buffer.toString();
+    } on FormatException {
+      rethrow;
     } catch (e) {
       throw FormatException('Cannot read Word document: $e');
     }
   }
+
+  String _extractDocxText(Uint8List bytes) => extractDocxText(bytes);
 }
