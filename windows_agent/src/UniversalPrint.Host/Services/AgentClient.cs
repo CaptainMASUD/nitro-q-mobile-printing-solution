@@ -16,9 +16,11 @@ public interface IAgentClient
     Task<DiscoveryResponse?> GetDiscoveryAsync(int port = 9123);
     string GetActivePairingCode();
     string GetCertificateFingerprint();
-    List<PairedDevice> GetPairedDevices();
-    bool RevokeDevice(string deviceId);
-    string RotatePairingCode();
+    Task<List<PairedDevice>> GetPairedDevicesAsync(int port = 9123);
+    Task<bool> RevokeDeviceAsync(string deviceId, int port = 9123);
+    Task<string> RotatePairingCodeAsync(int port = 9123);
+    Task<List<PrintJobRecord>> GetPrintJobsAsync(int port = 9123);
+    Task ClearPrintJobsAsync(int port = 9123);
     Task<PrintJobResponse> PrintTestPageAsync(string printerName, int port = 9123);
 }
 
@@ -45,6 +47,32 @@ public class AgentClient : IAgentClient
         {
             Timeout = TimeSpan.FromSeconds(5)
         };
+    }
+
+    private string? GetAdminToken()
+    {
+        try
+        {
+            var tokenFile = Path.Combine(_dataDir, AgentConstants.AdminTokenFileName);
+            if (File.Exists(tokenFile))
+            {
+                return File.ReadAllText(tokenFile).Trim();
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+        return null;
+    }
+
+    private void AttachAdminToken(HttpRequestMessage request)
+    {
+        var token = GetAdminToken();
+        if (!string.IsNullOrEmpty(token))
+        {
+            request.Headers.Add("X-Admin-Token", token);
+        }
     }
 
     public async Task<bool> IsAgentRespondingAsync(int port = 9123)
@@ -112,7 +140,174 @@ public class AgentClient : IAgentClient
         return "Unavailable";
     }
 
-    public List<PairedDevice> GetPairedDevices()
+    public async Task<List<PairedDevice>> GetPairedDevicesAsync(int port = 9123)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, $"https://127.0.0.1:{port}/admin/devices");
+            AttachAdminToken(req);
+
+            var res = await _httpClient.SendAsync(req);
+            if (res.IsSuccessStatusCode)
+            {
+                return await res.Content.ReadFromJsonAsync<List<PairedDevice>>() ?? [];
+            }
+        }
+        catch
+        {
+            // Fallback to read-only decryption if service is offline
+        }
+
+        return LoadVaultReadOnly();
+    }
+
+    public async Task<bool> RevokeDeviceAsync(string deviceId, int port = 9123)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/devices/revoke?deviceId={Uri.EscapeDataString(deviceId)}");
+            AttachAdminToken(req);
+
+            var res = await _httpClient.SendAsync(req);
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+                return body.TryGetProperty("success", out var s) && s.GetBoolean();
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+        return false;
+    }
+
+    public async Task<string> RotatePairingCodeAsync(int port = 9123)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/pairing/rotate");
+            AttachAdminToken(req);
+
+            var res = await _httpClient.SendAsync(req);
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+                if (body.TryGetProperty("newCode", out var codeProp))
+                {
+                    return codeProp.GetString() ?? GetActivePairingCode();
+                }
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+        return GetActivePairingCode();
+    }
+
+    public async Task<List<PrintJobRecord>> GetPrintJobsAsync(int port = 9123)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, $"https://127.0.0.1:{port}/admin/jobs");
+            AttachAdminToken(req);
+
+            var res = await _httpClient.SendAsync(req);
+            if (res.IsSuccessStatusCode)
+            {
+                return await res.Content.ReadFromJsonAsync<List<PrintJobRecord>>() ?? [];
+            }
+        }
+        catch
+        {
+            // Fallback: read directly from history.json
+        }
+
+        try
+        {
+            var historyFile = Path.Combine(_dataDir, AgentConstants.PrintHistoryFileName);
+            if (File.Exists(historyFile))
+            {
+                var json = File.ReadAllText(historyFile);
+                return JsonSerializer.Deserialize<List<PrintJobRecord>>(json) ?? [];
+            }
+        }
+        catch { }
+
+        return [];
+    }
+
+    public async Task ClearPrintJobsAsync(int port = 9123)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/jobs/clear");
+            AttachAdminToken(req);
+            await _httpClient.SendAsync(req);
+        }
+        catch
+        {
+            try
+            {
+                var historyFile = Path.Combine(_dataDir, AgentConstants.PrintHistoryFileName);
+                if (File.Exists(historyFile))
+                {
+                    File.Delete(historyFile);
+                }
+            }
+            catch { }
+        }
+    }
+
+    public async Task<PrintJobResponse> PrintTestPageAsync(string printerName, int port = 9123)
+    {
+        try
+        {
+            var pdfBytes = GenerateMinimalTestPdf(printerName);
+            var content = new ByteArrayContent(pdfBytes);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/print?printer={Uri.EscapeDataString(printerName)}&jobName=Host_Test_Page");
+            req.Content = content;
+
+            // Use admin token for loopback test print
+            var adminToken = GetAdminToken();
+            if (!string.IsNullOrEmpty(adminToken))
+            {
+                req.Headers.Add("X-Admin-Token", adminToken);
+            }
+
+            var devices = await GetPairedDevicesAsync(port);
+            var token = devices.FirstOrDefault()?.AuthToken;
+            if (!string.IsNullOrEmpty(token))
+            {
+                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            }
+
+            var res = await _httpClient.SendAsync(req);
+            if (res.IsSuccessStatusCode)
+            {
+                return await res.Content.ReadFromJsonAsync<PrintJobResponse>() ?? new PrintJobResponse { Success = true, Message = "Print submitted" };
+            }
+
+            return new PrintJobResponse
+            {
+                Success = false,
+                Error = $"Agent responded with HTTP {(int)res.StatusCode} ({res.ReasonPhrase})"
+            };
+        }
+        catch (Exception ex)
+        {
+            return new PrintJobResponse
+            {
+                Success = false,
+                Error = ex.Message
+            };
+        }
+    }
+
+    private List<PairedDevice> LoadVaultReadOnly()
     {
         var list = new List<PairedDevice>();
         try
@@ -144,98 +339,6 @@ public class AgentClient : IAgentClient
             // ignore
         }
         return list;
-    }
-
-    public bool RevokeDevice(string deviceId)
-    {
-        try
-        {
-            var vaultPath = Path.Combine(_dataDir, AgentConstants.DevicesVaultFileName);
-            if (!File.Exists(vaultPath)) return false;
-
-            var devices = GetPairedDevices();
-            var removed = devices.RemoveAll(d => string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
-            if (removed > 0)
-            {
-                var json = JsonSerializer.Serialize(devices);
-                var raw = Encoding.UTF8.GetBytes(json);
-                byte[] encrypted;
-                try
-                {
-                    encrypted = ProtectedData.Protect(raw, null, DataProtectionScope.LocalMachine);
-                }
-                catch
-                {
-                    encrypted = ProtectedData.Protect(raw, null, DataProtectionScope.CurrentUser);
-                }
-
-                File.WriteAllBytes(vaultPath, encrypted);
-                return true;
-            }
-        }
-        catch
-        {
-            // ignore
-        }
-        return false;
-    }
-
-    public string RotatePairingCode()
-    {
-        try
-        {
-            var random = RandomNumberGenerator.GetInt32(10000000, 99999999).ToString();
-            var path = Path.Combine(_dataDir, AgentConstants.PairingCodeFileName);
-            Directory.CreateDirectory(_dataDir);
-            File.WriteAllText(path, random);
-            return random;
-        }
-        catch
-        {
-            return "--------";
-        }
-    }
-
-    public async Task<PrintJobResponse> PrintTestPageAsync(string printerName, int port = 9123)
-    {
-        try
-        {
-            // Create a minimal valid 1-page vector PDF in memory
-            var pdfBytes = GenerateMinimalTestPdf(printerName);
-            var content = new ByteArrayContent(pdfBytes);
-            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
-
-            // Look up a valid auth token if available, or call directly
-            var devices = GetPairedDevices();
-            var token = devices.FirstOrDefault()?.AuthToken;
-
-            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/print?printer={Uri.EscapeDataString(printerName)}&jobName=Host_Test_Page");
-            req.Content = content;
-            if (!string.IsNullOrEmpty(token))
-            {
-                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-            }
-
-            var res = await _httpClient.SendAsync(req);
-            if (res.IsSuccessStatusCode)
-            {
-                return await res.Content.ReadFromJsonAsync<PrintJobResponse>() ?? new PrintJobResponse { Success = true, Message = "Print submitted" };
-            }
-
-            return new PrintJobResponse
-            {
-                Success = false,
-                Error = $"Agent responded with HTTP {(int)res.StatusCode} ({res.ReasonPhrase})"
-            };
-        }
-        catch (Exception ex)
-        {
-            return new PrintJobResponse
-            {
-                Success = false,
-                Error = ex.Message
-            };
-        }
     }
 
     private static byte[] GenerateMinimalTestPdf(string printer)

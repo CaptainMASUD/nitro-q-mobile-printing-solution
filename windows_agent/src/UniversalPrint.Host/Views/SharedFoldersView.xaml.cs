@@ -26,7 +26,7 @@ public partial class SharedFoldersView : UserControl
             {
                 var shareManager = new WindowsSmbShareManager();
                 vm.StatusMessage = $"Creating share '{dlg.ShareName}'...";
-                var (success, error) = await shareManager.CreateShareAsync(dlg.ShareName, dlg.FolderPath, dlg.ShareDescription);
+                var (success, error) = await shareManager.CreateShareAsync(dlg.ShareName, dlg.FolderPath, dlg.ShareDescription, dlg.AccessLevel);
                 if (success)
                 {
                     vm.StatusMessage = $"Share '{dlg.ShareName}' created successfully.";

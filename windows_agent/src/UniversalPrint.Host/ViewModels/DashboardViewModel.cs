@@ -126,7 +126,7 @@ public class DashboardViewModel : ViewModelBase
         var shares = await _shareManager.GetSharedFoldersAsync();
         ShareCount = shares.Count(s => !s.IsSpecial);
 
-        var devices = _agentClient.GetPairedDevices();
+        var devices = await _agentClient.GetPairedDevicesAsync();
         PairedDevicesCount = devices.Count;
 
         StatusMessage = $"Updated at {DateTime.Now:HH:mm:ss}";

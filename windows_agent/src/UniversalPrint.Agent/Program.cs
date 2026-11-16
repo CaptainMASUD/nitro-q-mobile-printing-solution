@@ -146,7 +146,7 @@ app.MapPost("/pair", (HttpContext ctx, ITokenVault vault) =>
 // GET /health
 app.MapGet("/health", async (HttpContext ctx, ITokenVault vault, IPrintService printService) =>
 {
-    if (!AuthenticateRequest(ctx, vault, out _))
+    if (!AuthenticateRequest(ctx, vault, out var device))
     {
         return Results.Json(new { error = "Unauthorized: invalid or missing device auth token" }, statusCode: StatusCodes.Status401Unauthorized);
     }
@@ -170,7 +170,7 @@ app.MapGet("/health", async (HttpContext ctx, ITokenVault vault, IPrintService p
 // GET /printers
 app.MapGet("/printers", async (HttpContext ctx, ITokenVault vault, IPrintService printService) =>
 {
-    if (!AuthenticateRequest(ctx, vault, out _))
+    if (!AuthenticateRequest(ctx, vault, out var device))
     {
         return Results.Json(new { error = "Unauthorized: invalid or missing device auth token" }, statusCode: StatusCodes.Status401Unauthorized);
     }
@@ -185,7 +185,7 @@ app.MapGet("/printers", async (HttpContext ctx, ITokenVault vault, IPrintService
 // GET /status
 app.MapGet("/status", async (HttpContext ctx, string? printer, ITokenVault vault, IPrintService printService) =>
 {
-    if (!AuthenticateRequest(ctx, vault, out _))
+    if (!AuthenticateRequest(ctx, vault, out var device))
     {
         return Results.Json(new { error = "Unauthorized: invalid or missing device auth token" }, statusCode: StatusCodes.Status401Unauthorized);
     }
@@ -207,7 +207,7 @@ app.MapGet("/status", async (HttpContext ctx, string? printer, ITokenVault vault
 // POST /print
 app.MapPost("/print", async (HttpContext ctx, string? printer, string? jobName, ITokenVault vault, IPrintService printService) =>
 {
-    if (!AuthenticateRequest(ctx, vault, out _))
+    if (!AuthenticateRequest(ctx, vault, out var device))
     {
         return Results.Json(new { error = "Unauthorized: invalid or missing device auth token" }, statusCode: StatusCodes.Status401Unauthorized);
     }
@@ -226,12 +226,162 @@ app.MapPost("/print", async (HttpContext ctx, string? printer, string? jobName, 
 
     var result = await printService.PrintPdfAsync(printer, effectiveJobName, ctx.Request.Body, length, ctx.RequestAborted);
 
+    // Record into history.json
+    try
+    {
+        var historyFile = Path.Combine(agentOptions.GetDataPath(), AgentConstants.PrintHistoryFileName);
+        var jobs = new List<PrintJobRecord>();
+        if (File.Exists(historyFile))
+        {
+            var existingJson = File.ReadAllText(historyFile);
+            jobs = System.Text.Json.JsonSerializer.Deserialize<List<PrintJobRecord>>(existingJson) ?? [];
+        }
+        jobs.Insert(0, new PrintJobRecord
+        {
+            JobId = result.JobId ?? 0,
+            DocumentName = effectiveJobName,
+            PrinterName = printer,
+            ClientName = device?.DeviceName ?? "Mobile Client",
+            SizeBytes = length,
+            Status = result.Success ? "Completed" : "Failed",
+            Verified = result.Verified,
+            ErrorMessage = result.Error
+        });
+        if (jobs.Count > 200) jobs = jobs.Take(200).ToList();
+        File.WriteAllText(historyFile, System.Text.Json.JsonSerializer.Serialize(jobs, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogDebug(ex, "Could not record print job to history.");
+    }
+
     if (!result.Success)
     {
         return Results.BadRequest(result);
     }
 
     return Results.Ok(result);
+});
+
+// ==========================================
+// ADMIN / LOCALHOST MANAGEMENT ENDPOINTS
+// ==========================================
+static bool AuthenticateAdminRequest(HttpContext ctx, ITokenVault vault)
+{
+    var ip = ctx.Connection.RemoteIpAddress;
+    if (ip != null && !System.Net.IPAddress.IsLoopback(ip))
+    {
+        return false;
+    }
+
+    var token = ctx.Request.Headers["X-Admin-Token"].ToString();
+    if (string.IsNullOrWhiteSpace(token))
+    {
+        token = ctx.Request.Headers["Authorization"].ToString();
+    }
+    return vault.ValidateAdminToken(token);
+}
+
+var admin = app.MapGroup("/admin");
+
+admin.MapGet("/status", (HttpContext ctx, ITokenVault vault, ICertificateService certs) =>
+{
+    if (!AuthenticateAdminRequest(ctx, vault))
+    {
+        return Results.Json(new { error = "Unauthorized: Admin management access requires valid local loopback authorization." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    return Results.Ok(new
+    {
+        service = "Universal Print Windows Agent",
+        version = "2.0.0",
+        machineName = Environment.MachineName,
+        os = Environment.OSVersion.VersionString,
+        pairingCode = vault.PairingCode,
+        pairedDeviceCount = vault.GetPairedDevices().Count,
+        certSha256 = certs.GetCertificateSha256()
+    });
+});
+
+admin.MapPost("/pairing/rotate", (HttpContext ctx, ITokenVault vault) =>
+{
+    if (!AuthenticateAdminRequest(ctx, vault))
+    {
+        return Results.Json(new { error = "Unauthorized: Admin management access requires valid local loopback authorization." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var newCode = vault.RotatePairingCode();
+    return Results.Ok(new { success = true, newCode });
+});
+
+admin.MapGet("/devices", (HttpContext ctx, ITokenVault vault) =>
+{
+    if (!AuthenticateAdminRequest(ctx, vault))
+    {
+        return Results.Json(new { error = "Unauthorized: Admin management access requires valid local loopback authorization." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    return Results.Ok(vault.GetPairedDevices());
+});
+
+admin.MapPost("/devices/revoke", (HttpContext ctx, string? deviceId, ITokenVault vault) =>
+{
+    if (!AuthenticateAdminRequest(ctx, vault))
+    {
+        return Results.Json(new { error = "Unauthorized: Admin management access requires valid local loopback authorization." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    if (string.IsNullOrWhiteSpace(deviceId))
+    {
+        return Results.BadRequest(new { error = "Missing required query parameter: deviceId" });
+    }
+
+    var removed = vault.RevokeDevice(deviceId);
+    return Results.Ok(new { success = removed, deviceId });
+});
+
+admin.MapGet("/jobs", (HttpContext ctx, ITokenVault vault, Microsoft.Extensions.Options.IOptions<UniversalPrint.Agent.Configuration.AgentOptions> options) =>
+{
+    if (!AuthenticateAdminRequest(ctx, vault))
+    {
+        return Results.Json(new { error = "Unauthorized: Admin management access requires valid local loopback authorization." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var historyFile = Path.Combine(options.Value.GetDataPath(), AgentConstants.PrintHistoryFileName);
+    if (!File.Exists(historyFile))
+    {
+        return Results.Ok(new List<PrintJobRecord>());
+    }
+
+    try
+    {
+        var json = File.ReadAllText(historyFile);
+        var jobs = System.Text.Json.JsonSerializer.Deserialize<List<PrintJobRecord>>(json) ?? [];
+        return Results.Ok(jobs);
+    }
+    catch
+    {
+        return Results.Ok(new List<PrintJobRecord>());
+    }
+});
+
+admin.MapPost("/jobs/clear", (HttpContext ctx, ITokenVault vault, Microsoft.Extensions.Options.IOptions<UniversalPrint.Agent.Configuration.AgentOptions> options) =>
+{
+    if (!AuthenticateAdminRequest(ctx, vault))
+    {
+        return Results.Json(new { error = "Unauthorized: Admin management access requires valid local loopback authorization." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var historyFile = Path.Combine(options.Value.GetDataPath(), AgentConstants.PrintHistoryFileName);
+    try
+    {
+        if (File.Exists(historyFile))
+        {
+            File.Delete(historyFile);
+        }
+    }
+    catch { }
+    return Results.Ok(new { success = true });
 });
 
 // 7. Interactive Startup Banner

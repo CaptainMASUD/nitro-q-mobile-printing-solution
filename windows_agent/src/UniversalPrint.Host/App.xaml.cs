@@ -29,7 +29,7 @@ public partial class App : Application
         var printerManager = new WindowsPrinterManager();
         var shareManager = new WindowsSmbShareManager();
         var networkInfo = new NetworkInfoService();
-        var historyService = new PrintHistoryService();
+        var historyService = new PrintHistoryService(agentClient);
         var pairingManager = new PairingManager(agentClient, networkInfo);
         _trayIconService = new TrayIconService(serviceManager);
 

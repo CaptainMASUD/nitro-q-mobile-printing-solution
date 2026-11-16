@@ -184,7 +184,7 @@ try {
     }
 
     # 8. Test POST /print with non-PDF bytes (validation check)
-    Write-Host "[8/8] Testing POST /print (rejection of non-PDF bytes)..." -ForegroundColor Yellow
+    Write-Host "[8/10] Testing POST /print (rejection of non-PDF bytes)..." -ForegroundColor Yellow
     $dummyTarget = if ($printersResp.printers.Count -gt 0) { $printersResp.printers[0].name } else { "TestPrinter" }
     $badBytes = [System.Text.Encoding]::UTF8.GetBytes("NOT_A_VALID_PDF_STREAM")
 
@@ -207,8 +207,47 @@ try {
     }
     Write-Host "  -> PASSED: Non-PDF payload correctly rejected with HTTP 400 Bad Request." -ForegroundColor Green
 
+    # 9. Test GET /admin/status and /admin/devices with X-Admin-Token
+    Write-Host "[9/10] Testing GET /admin/status & /admin/devices with local Admin Secret Token..." -ForegroundColor Yellow
+    $adminTokenFile = Join-Path $testDataDir "admin.token"
+    if (-not (Test-Path $adminTokenFile)) {
+        throw "admin.token was not written to data directory!"
+    }
+    $adminToken = (Get-Content $adminTokenFile -Raw).Trim()
+
+    $adminStatus = Invoke-RestMethod -Uri "$baseUrl/admin/status" -Method Get -Headers @{
+        "X-Admin-Token" = $adminToken
+    } -UseBasicParsing
+
+    if ($adminStatus.service -ne "Universal Print Windows Agent") {
+        throw "Unexpected admin status service name: $($adminStatus.service)"
+    }
+    Write-Host "  -> PASSED: Admin authenticated. Service: $($adminStatus.service), Pairing Code: $($adminStatus.pairingCode)" -ForegroundColor Green
+
+    $adminDevices = Invoke-RestMethod -Uri "$baseUrl/admin/devices" -Method Get -Headers @{
+        "X-Admin-Token" = $adminToken
+    } -UseBasicParsing
+
+    if ($null -eq $adminDevices -or $adminDevices.Count -lt 1) {
+        throw "Expected at least 1 paired device in admin list, got $($adminDevices.Count)"
+    }
+    Write-Host "  -> PASSED: Admin devices endpoint returned $($adminDevices.Count) paired device(s)." -ForegroundColor Green
+
+    # 10. Test /admin rejection without X-Admin-Token
+    Write-Host "[10/10] Testing /admin rejection without admin token..." -ForegroundColor Yellow
+    try {
+        $unauthAdmin = Invoke-RestMethod -Uri "$baseUrl/admin/status" -Method Get -UseBasicParsing
+        throw "Expected HTTP 401 Unauthorized for unauthenticated admin access!"
+    } catch [System.Net.WebException] {
+        $statusCode = [int]$_.Exception.Response.StatusCode
+        if ($statusCode -ne 401) {
+            throw "Expected HTTP 401 Unauthorized, got $statusCode"
+        }
+    }
+    Write-Host "  -> PASSED: Unauthenticated admin request correctly rejected with HTTP 401 Unauthorized." -ForegroundColor Green
+
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host " ALL LIVE INTEGRATION TESTS PASSED SUCCESSFULLY! (8/8)" -ForegroundColor Green
+    Write-Host " ALL LIVE INTEGRATION TESTS PASSED SUCCESSFULLY! (10/10)" -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Cyan
 }
 finally {

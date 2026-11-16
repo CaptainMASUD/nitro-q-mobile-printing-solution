@@ -14,11 +14,13 @@ public interface IPrintHistoryService
 
 public class PrintHistoryService : IPrintHistoryService
 {
+    private readonly IAgentClient _agentClient;
     private readonly string _historyFilePath;
     private readonly object _lock = new();
 
-    public PrintHistoryService()
+    public PrintHistoryService(IAgentClient agentClient)
     {
+        _agentClient = agentClient;
         var dataDir = Environment.ExpandEnvironmentVariables(AgentConstants.DefaultDataDirectory);
         Directory.CreateDirectory(dataDir);
         _historyFilePath = Path.Combine(dataDir, AgentConstants.PrintHistoryFileName);
@@ -26,6 +28,12 @@ public class PrintHistoryService : IPrintHistoryService
 
     public async Task<List<PrintJobRecord>> GetHistoryAsync()
     {
+        var remote = await _agentClient.GetPrintJobsAsync();
+        if (remote.Count > 0)
+        {
+            return remote.OrderByDescending(j => j.SubmittedAt).ToList();
+        }
+
         return await Task.Run(() =>
         {
             lock (_lock)
@@ -67,7 +75,6 @@ public class PrintHistoryService : IPrintHistoryService
                     }
 
                     list.Insert(0, record);
-                    // Keep last 200 jobs
                     if (list.Count > 200)
                     {
                         list = list.Take(200).ToList();
@@ -86,6 +93,7 @@ public class PrintHistoryService : IPrintHistoryService
 
     public async Task ClearHistoryAsync()
     {
+        await _agentClient.ClearPrintJobsAsync();
         await Task.Run(() =>
         {
             lock (_lock)

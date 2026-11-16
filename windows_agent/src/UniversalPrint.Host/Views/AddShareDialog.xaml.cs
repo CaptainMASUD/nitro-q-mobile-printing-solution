@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using Forms = System.Windows.Forms;
+using UniversalPrint.Host.Services;
 
 namespace UniversalPrint.Host.Views;
 
@@ -9,6 +10,7 @@ public partial class AddShareDialog : Window
     public string ShareName { get; private set; } = string.Empty;
     public string FolderPath { get; private set; } = string.Empty;
     public string ShareDescription { get; private set; } = string.Empty;
+    public ShareAccessLevel AccessLevel { get; private set; } = ShareAccessLevel.ReadOnly;
 
     public AddShareDialog()
     {
@@ -50,6 +52,28 @@ public partial class AddShareDialog : Window
         ShareName = TxtShareName.Text.Trim();
         FolderPath = TxtFolderPath.Text.Trim();
         ShareDescription = TxtDescription.Text.Trim();
+
+        AccessLevel = CmbAccessLevel.SelectedIndex switch
+        {
+            0 => ShareAccessLevel.ReadOnly,
+            1 => ShareAccessLevel.ReadWrite,
+            2 => ShareAccessLevel.FullControl,
+            _ => ShareAccessLevel.ReadOnly
+        };
+
+        if (AccessLevel == ShareAccessLevel.FullControl)
+        {
+            var confirm = MessageBox.Show(this,
+                "Granting Full Control allows clients to modify file permissions and ownership.\nAre you sure you want to proceed with Full Control?",
+                "Security Warning",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+
+            if (confirm != MessageBoxResult.Yes)
+            {
+                return;
+            }
+        }
 
         DialogResult = true;
         Close();

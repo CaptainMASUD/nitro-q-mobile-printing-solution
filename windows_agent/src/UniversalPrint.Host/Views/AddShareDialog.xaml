@@ -1,7 +1,7 @@
 <Window x:Class="UniversalPrint.Host.Views.AddShareDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Create New SMB Share" Height="320" Width="480"
+        Title="Create New SMB Share" Height="400" Width="500"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="{StaticResource BrushBackground}">
@@ -22,6 +22,14 @@
                 <TextBox x:Name="TxtFolderPath" Grid.Column="0" Background="{StaticResource BrushCard}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="8" FontSize="13" />
                 <Button Grid.Column="1" Content="Browse..." Style="{StaticResource OutlineButton}" Margin="8,0,0,0" Click="Browse_Click" />
             </Grid>
+
+            <!-- Least-Privilege Access Selector -->
+            <TextBlock Text="Access Permission Level (Least-Privilege Security)" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="0,0,0,4" />
+            <ComboBox x:Name="CmbAccessLevel" Background="{StaticResource BrushCard}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="6" Margin="0,0,0,12" SelectedIndex="0">
+                <ComboBoxItem Content="Read-Only (Recommended: Authenticated Users can view and print)" />
+                <ComboBoxItem Content="Read &amp; Write (Authenticated Users can upload and modify)" />
+                <ComboBoxItem Content="Full Control (Administrative approval required)" />
+            </ComboBox>
 
             <TextBlock Text="Description (Optional)" Foreground="{StaticResource BrushTextMuted}" FontSize="12" Margin="0,0,0,4" />
             <TextBox x:Name="TxtDescription" Background="{StaticResource BrushCard}" Foreground="{StaticResource BrushTextPrimary}" BorderBrush="{StaticResource BrushBorder}" Padding="8" Margin="0,0,0,18" FontSize="13" />

@@ -5,10 +5,17 @@ using UniversalPrint.Shared.Models;
 
 namespace UniversalPrint.Host.Services;
 
+public enum ShareAccessLevel
+{
+    ReadOnly,
+    ReadWrite,
+    FullControl
+}
+
 public interface ISmbShareManager
 {
     Task<List<SharedFolderInfo>> GetSharedFoldersAsync();
-    Task<(bool Success, string? Error)> CreateShareAsync(string name, string path, string description);
+    Task<(bool Success, string? Error)> CreateShareAsync(string name, string path, string description, ShareAccessLevel accessLevel = ShareAccessLevel.ReadOnly);
     Task<(bool Success, string? Error)> RemoveShareAsync(string name);
     void OpenFolder(string path);
 }
@@ -55,7 +62,11 @@ public class WindowsSmbShareManager : ISmbShareManager
         });
     }
 
-    public async Task<(bool Success, string? Error)> CreateShareAsync(string name, string path, string description)
+    public async Task<(bool Success, string? Error)> CreateShareAsync(
+        string name,
+        string path,
+        string description,
+        ShareAccessLevel accessLevel = ShareAccessLevel.ReadOnly)
     {
         return await Task.Run<(bool Success, string? Error)>(() =>
         {
@@ -66,10 +77,19 @@ public class WindowsSmbShareManager : ISmbShareManager
                     return (false, $"Target path '{path}' does not exist on disk.");
                 }
 
+                // Least-privilege permission argument
+                var permParam = accessLevel switch
+                {
+                    ShareAccessLevel.ReadOnly => "/grant:\"Authenticated Users\",read",
+                    ShareAccessLevel.ReadWrite => "/grant:\"Authenticated Users\",change",
+                    ShareAccessLevel.FullControl => "/grant:\"Authenticated Users\",full",
+                    _ => "/grant:\"Authenticated Users\",read"
+                };
+
                 var psi = new ProcessStartInfo
                 {
                     FileName = "net.exe",
-                    Arguments = $"share \"{name}={path}\" /grant:everyone,full /remark:\"{description}\"",
+                    Arguments = $"share \"{name}={path}\" {permParam} /remark:\"{description}\"",
                     UseShellExecute = true,
                     Verb = "runas",
                     WindowStyle = ProcessWindowStyle.Hidden

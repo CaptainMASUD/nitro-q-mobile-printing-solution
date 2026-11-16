@@ -62,7 +62,7 @@ public class HostTests : IDisposable
     [Fact]
     public async Task PrintHistoryService_CanRecordAndClearJobs()
     {
-        var service = new PrintHistoryService();
+        var service = new PrintHistoryService(new AgentClient());
 
         var job = new PrintJobRecord
         {

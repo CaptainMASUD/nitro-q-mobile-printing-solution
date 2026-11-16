@@ -11,9 +11,9 @@ public interface IPairingManager
     string PairingPayload { get; }
     DrawingImage? QrCodeImage { get; }
     List<PairedDevice> PairedDevices { get; }
-    void Refresh();
-    void RotateCode();
-    bool RevokeDevice(string deviceId);
+    Task RefreshAsync();
+    Task RotateCodeAsync();
+    Task<bool> RevokeDeviceAsync(string deviceId);
 }
 
 public class PairingManager : IPairingManager
@@ -30,13 +30,13 @@ public class PairingManager : IPairingManager
     {
         _agentClient = agentClient;
         _networkInfo = networkInfo;
-        Refresh();
+        _ = RefreshAsync();
     }
 
-    public void Refresh()
+    public async Task RefreshAsync()
     {
         ActivePairingCode = _agentClient.GetActivePairingCode();
-        PairedDevices = _agentClient.GetPairedDevices();
+        PairedDevices = await _agentClient.GetPairedDevicesAsync();
 
         var preferredIp = _networkInfo.GetPreferredIp();
         var fingerprint = _agentClient.GetCertificateFingerprint();
@@ -45,18 +45,18 @@ public class PairingManager : IPairingManager
         GenerateQrCode(PairingPayload);
     }
 
-    public void RotateCode()
+    public async Task RotateCodeAsync()
     {
-        ActivePairingCode = _agentClient.RotatePairingCode();
-        Refresh();
+        ActivePairingCode = await _agentClient.RotatePairingCodeAsync();
+        await RefreshAsync();
     }
 
-    public bool RevokeDevice(string deviceId)
+    public async Task<bool> RevokeDeviceAsync(string deviceId)
     {
-        var result = _agentClient.RevokeDevice(deviceId);
+        var result = await _agentClient.RevokeDeviceAsync(deviceId);
         if (result)
         {
-            PairedDevices = _agentClient.GetPairedDevices();
+            PairedDevices = await _agentClient.GetPairedDevicesAsync();
         }
         return result;
     }

@@ -59,28 +59,30 @@ public class PairingViewModel : ViewModelBase
     {
         _pairingManager = pairingManager;
 
-        RefreshCommand = new RelayCommand(Refresh);
+        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
 
-        RotatePinCommand = new RelayCommand(() =>
+        RotatePinCommand = new AsyncRelayCommand(async () =>
         {
-            _pairingManager.RotateCode();
-            Refresh();
+            StatusMessage = "Rotating PIN via secure Agent IPC...";
+            await _pairingManager.RotateCodeAsync();
+            await RefreshAsync();
             StatusMessage = "Generated new pairing PIN.";
         });
 
-        RevokeDeviceCommand = new RelayCommand(() =>
+        RevokeDeviceCommand = new AsyncRelayCommand(async () =>
         {
             if (SelectedDevice == null) return;
             var name = SelectedDevice.DeviceName;
-            var success = _pairingManager.RevokeDevice(SelectedDevice.DeviceId);
+            StatusMessage = $"Revoking '{name}' via Agent...";
+            var success = await _pairingManager.RevokeDeviceAsync(SelectedDevice.DeviceId);
             if (success)
             {
-                Refresh();
-                StatusMessage = $"Revoked device '{name}'.";
+                await RefreshAsync();
+                StatusMessage = $"Revoked device '{name}'. Auth token invalidated.";
             }
             else
             {
-                StatusMessage = $"Failed to revoke device.";
+                StatusMessage = $"Failed to revoke device. Ensure Windows Agent is running.";
             }
         }, () => SelectedDevice != null);
 
@@ -97,12 +99,12 @@ public class PairingViewModel : ViewModelBase
             StatusMessage = "Pairing link copied to clipboard!";
         });
 
-        Refresh();
+        _ = RefreshAsync();
     }
 
-    public void Refresh()
+    public async Task RefreshAsync()
     {
-        _pairingManager.Refresh();
+        await _pairingManager.RefreshAsync();
         var code = _pairingManager.ActivePairingCode;
         if (code.Length == 8)
         {

@@ -18,9 +18,11 @@ public class DpapiTokenVault : ITokenVault
 
     private readonly List<PairedDevice> _devices = [];
     private string _pairingCode;
+    private readonly string _adminToken;
     private readonly ConcurrentDictionary<string, List<DateTime>> _failedAttemptsByIp = new();
 
     public string PairingCode => _pairingCode;
+    public string AdminToken => _adminToken;
 
     public DpapiTokenVault(IOptions<AgentOptions> options, ILogger<DpapiTokenVault> logger)
     {
@@ -29,8 +31,83 @@ public class DpapiTokenVault : ITokenVault
         _vaultFilePath = Path.Combine(_options.GetDataPath(), "devices.vault");
 
         _pairingCode = GenerateRandomNumericCode(8);
+        _adminToken = "UPD-ADMIN-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+
         WritePairingCodeFile();
+        WriteAdminTokenFile();
         LoadVault();
+    }
+
+    private void WriteAdminTokenFile()
+    {
+        try
+        {
+            var tokenFile = Path.Combine(_options.GetDataPath(), AgentConstants.AdminTokenFileName);
+            File.WriteAllText(tokenFile, _adminToken);
+            ProtectAdminTokenFile(tokenFile);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not write admin.token file.");
+        }
+    }
+
+    private void ProtectAdminTokenFile(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var fileInfo = new FileInfo(path);
+                var security = fileInfo.GetAccessControl();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+
+                var currentUser = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+                if (currentUser != null)
+                {
+                    security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                        currentUser,
+                        System.Security.AccessControl.FileSystemRights.FullControl,
+                        System.Security.AccessControl.AccessControlType.Allow));
+                }
+
+                var adminGroup = new System.Security.Principal.SecurityIdentifier(
+                    System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null);
+                security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                    adminGroup,
+                    System.Security.AccessControl.FileSystemRights.FullControl,
+                    System.Security.AccessControl.AccessControlType.Allow));
+
+                var usersGroup = new System.Security.Principal.SecurityIdentifier(
+                    System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+                security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                    usersGroup,
+                    System.Security.AccessControl.FileSystemRights.Read,
+                    System.Security.AccessControl.AccessControlType.Allow));
+
+                fileInfo.SetAccessControl(security);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not set explicit ACLs on {Path}.", path);
+        }
+    }
+
+    public bool ValidateAdminToken(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        token = token.Trim();
+        if (token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            token = token[7..].Trim();
+        }
+
+        var tokenBytes = Encoding.UTF8.GetBytes(token);
+        var expectedBytes = Encoding.UTF8.GetBytes(_adminToken);
+        if (tokenBytes.Length != expectedBytes.Length) return false;
+
+        return CryptographicOperations.FixedTimeEquals(tokenBytes, expectedBytes);
     }
 
     public string RotatePairingCode()

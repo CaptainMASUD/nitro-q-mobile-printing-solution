@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../models/pairing_qr_payload.dart';
 import '../models/print_host.dart';
 import '../models/printer_device.dart';
 import '../services/app_controller.dart';
@@ -214,6 +215,165 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       await _testHostHealth(paired);
     } catch (error) {
       _notify('Pairing failed: ${error.toString().replaceFirst('Exception: ', '')}');
+    } finally {
+      if (mounted) setState(() => _busyHosts[host.id] = false);
+    }
+  }
+
+  Future<void> _pairViaLinkDialog() async {
+    final linkController = TextEditingController();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final input = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0078D4), Color(0xFF2B88D8)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.qr_code_scanner_rounded, color: Colors.white, size: 22),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Pair via QR / Link',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                  ),
+                  Text(
+                    'Universal Print Host pairing',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, color: Color(0xFF0078D4), size: 18),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Paste the pairing deep-link or scanned QR code payload from your Windows Desktop Host (e.g. universalprint://pair?code=...&host=...).',
+                      style: TextStyle(fontSize: 11, height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: linkController,
+              autofocus: true,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: 'Pairing Deep Link or URL',
+                hintText: 'universalprint://pair?code=12345678&host=192.168.1.50...',
+                prefixIcon: const Icon(Icons.link_rounded),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.pop(ctx, linkController.text.trim()),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  icon: const Icon(Icons.check_circle_rounded, size: 18),
+                  label: const Text('Pair Now', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => linkController.dispose());
+
+    if (input == null || input.isEmpty) return;
+
+    final payload = PairingQrPayload.tryParse(input);
+    if (payload == null) {
+      _notify('Invalid pairing link or QR payload. Ensure code and host are present.');
+      return;
+    }
+
+    // Find or create host
+    PrintHost host;
+    final existing = widget.controller.hosts.where(
+      (h) => h.host.toLowerCase() == payload.host.toLowerCase() && h.port == payload.port,
+    ).firstOrNull;
+
+    if (existing != null) {
+      host = existing.copyWith(
+        certificateSha256: payload.certificateSha256.isNotEmpty
+            ? payload.certificateSha256
+            : existing.certificateSha256,
+        secure: true,
+      );
+    } else {
+      host = PrintHost(
+        id: 'host_${payload.host.replaceAll('.', '_')}_${payload.port}',
+        name: 'Windows PC (${payload.host})',
+        host: payload.host,
+        port: payload.port,
+        secure: true,
+        certificateSha256: payload.certificateSha256,
+      );
+    }
+
+    await widget.controller.saveHost(host);
+    setState(() => _busyHosts[host.id] = true);
+    try {
+      final paired = await widget.controller.pairHost(host, payload.code);
+      _notify('Paired securely with ${paired.name}!');
+      await _testHostHealth(paired);
+      if (mounted) {
+        _browseHostQueues(paired);
+      }
+    } catch (err) {
+      _notify('Pairing failed: ${err.toString().replaceFirst('Exception: ', '')}');
     } finally {
       if (mounted) setState(() => _busyHosts[host.id] = false);
     }
@@ -930,6 +1090,11 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       appBar: AppBar(
         title: const Text('Windows Print Hosts'),
         actions: [
+          IconButton(
+            tooltip: 'Pair via QR / Link',
+            icon: const Icon(Icons.qr_code_scanner_rounded),
+            onPressed: _pairViaLinkDialog,
+          ),
           IconButton(
             tooltip: 'Discover Connectors on Port 9123',
             icon: _discovering
