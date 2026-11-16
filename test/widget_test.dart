@@ -42,8 +42,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Initial tab is Home (0)
-    expect(find.text('QUICK ACTIONS'), findsOneWidget);
-    expect(find.text('DEFAULT PRINTER'), findsOneWidget);
+    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('Recent Printers'), findsOneWidget);
 
     // 2. Tap NavigationDestination 'Printers' (index 1)
     await tester.tap(find.byType(NavigationDestination).at(1));
@@ -72,30 +72,69 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify back on Home
-    expect(find.text('QUICK ACTIONS'), findsOneWidget);
+    expect(find.text('Quick Actions'), findsOneWidget);
 
-    // 6. Tap 'My printers' FeatureCard on Home -> switches to Printers tab
-    await tester.tap(find.text('My printers'));
+    // 6. Tap 'My Printers' Quick Action card on Home -> switches to Printers tab
+    await tester.tap(find.text('My Printers'));
     await tester.pumpAndSettle();
     expect(find.text('Printers & devices'), findsOneWidget);
 
-    // 7. Go back to Home and tap 'Print history' FeatureCard -> switches to History tab
+    // 7. Go back to Home and tap 'View All' on Recent Printers -> switches to Printers tab
     await tester.tap(find.byType(NavigationDestination).at(0));
     await tester.pumpAndSettle();
-    expect(find.text('QUICK ACTIONS'), findsOneWidget);
+    expect(find.text('Recent Printers'), findsOneWidget);
 
-    await tester.tap(find.text('Print history'));
-    await tester.pumpAndSettle();
-    expect(find.text('Print history'), findsOneWidget);
-
-    // 8. Go back to Home and tap 'Manage' text button on Default Printer card -> switches to Printers tab
-    await tester.tap(find.byType(NavigationDestination).at(0));
-    await tester.pumpAndSettle();
-    expect(find.text('Manage'), findsOneWidget);
-
-    await tester.tap(find.text('Manage'));
+    await tester.tap(find.text('View All'));
     await tester.pumpAndSettle();
     expect(find.text('Printers & devices'), findsOneWidget);
+  });
+
+  testWidgets('Home screen displays all redesigned UI components matching reference mock', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final storage = AppStorage(inMemory: true);
+    final controller = AppController(storage);
+    await controller.initialize();
+
+    await tester.pumpWidget(MaterialApp(
+      home: PrintShell(controller: controller),
+    ));
+    await tester.pumpAndSettle();
+
+    // Top AppBar & badges
+    expect(find.text('Universal Print v2.0'), findsOneWidget);
+    expect(find.text('IPP • Wi-Fi • Windows SMB'), findsOneWidget);
+    expect(find.byTooltip('Notifications'), findsOneWidget);
+    expect(find.byTooltip('Settings'), findsWidgets);
+
+    // Hero Banner
+    expect(find.textContaining('Print anywhere'), findsOneWidget);
+    expect(find.textContaining('Choose Document'), findsOneWidget);
+
+    // Quick Actions
+    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('Get started quickly'), findsOneWidget);
+    expect(find.text('Add Windows\nShared Printer'), findsOneWidget);
+    expect(find.text('My Printers'), findsOneWidget);
+    expect(find.text('Find Printers\nNearby'), findsOneWidget);
+
+    // Recent Printers
+    expect(find.text('Recent Printers'), findsOneWidget);
+    expect(find.text('View All'), findsOneWidget);
+
+    // Print Documents banner
+    expect(find.text('Print Documents'), findsOneWidget);
+    expect(find.text('PDF, DOCX, XLSX, PPTX, Images and more'), findsOneWidget);
+
+    // Bottom Navigation Bar items
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Printers'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
   });
 
   testWidgets('AppController automatically deduplicates saved printers by host and share', (tester) async {

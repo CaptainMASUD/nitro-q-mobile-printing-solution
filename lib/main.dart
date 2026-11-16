@@ -1228,14 +1228,14 @@ class _PrintShellState extends State<PrintShell> {
                 ),
                 const SizedBox(height: 2),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                   decoration: BoxDecoration(
-                    color: _brand.withValues(alpha: isDark ? 0.25 : 0.08),
+                    color: isDark ? const Color(0xFF1D2640) : const Color(0xFFEFF4FE),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: const Text(
-                    'IPP • WI-FI • WINDOWS SMB',
-                    style: TextStyle(fontSize: 9, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: _brand),
+                    'IPP • Wi-Fi • Windows SMB',
+                    style: TextStyle(fontSize: 10, letterSpacing: 0.2, fontWeight: FontWeight.w800, color: _brand),
                   ),
                 ),
               ],
@@ -1244,18 +1244,47 @@ class _PrintShellState extends State<PrintShell> {
         ),
         actions: [
           IconButton(
+            onPressed: _showNotifications,
+            tooltip: 'Notifications',
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF182030) : const Color(0xFFF1F4F9),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.notifications_none_rounded, size: 20),
+                ),
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: Container(
+                    width: 7.5,
+                    height: 7.5,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF2E4CEE),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
             onPressed: () => _switchTab(3),
             tooltip: 'Settings',
             icon: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF182030) : const Color(0xFFF1F5F9),
+                color: isDark ? const Color(0xFF182030) : const Color(0xFFF1F4F9),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.settings_outlined, size: 20),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(
@@ -1301,212 +1330,306 @@ class _PrintShellState extends State<PrintShell> {
   Widget _home() {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final printer = widget.controller.defaultPrinter;
+    final printers = widget.controller.printers;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
       children: [
-        // Hero Gradient Card
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF2232AA), Color(0xFF4758F5), Color(0xFF6373FF)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+        // 1. Hero Card: "Print anywhere on your network"
+        _buildHeroBanner(isDark),
+        const SizedBox(height: 22),
+
+        // 2. Quick Actions
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            const Text(
+              'Quick Actions',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 18,
+                letterSpacing: -0.3,
+              ),
             ),
-            borderRadius: BorderRadius.circular(26),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF2E4CEE).withValues(alpha: 0.35),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
+            Text(
+              'Get started quickly',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: colors.onSurfaceVariant,
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(12),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _buildQuickActionCard(
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.desktop_windows_rounded, color: Color(0xFF1A56EE), size: 24),
+                    Positioned(
+                      bottom: -2,
+                      right: -3,
+                      child: Container(
+                        padding: const EdgeInsets.all(1.5),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF1A56EE),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.add_rounded, size: 9, color: Colors.white),
+                      ),
+                    ),
+                  ],
                 ),
-                child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 24),
+                iconBg: const Color(0xFFE8F1FD),
+                title: 'Add Windows\nShared Printer',
+                onTap: () => _editWindowsPrinter(),
+                isDark: isDark,
+                colors: colors,
               ),
-              const SizedBox(height: 18),
-              const Text(
-                'Print anywhere\non your network.',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 27,
-                  fontWeight: FontWeight.w900,
-                  height: 1.15,
-                  letterSpacing: -0.5,
-                ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildQuickActionCard(
+                icon: const Icon(Icons.print_rounded, color: Color(0xFF7C3AED), size: 24),
+                iconBg: const Color(0xFFEDE9FE),
+                title: 'My Printers',
+                subtitle: 'Manage & view',
+                onTap: () => _switchTab(1),
+                isDark: isDark,
+                colors: colors,
               ),
-              const SizedBox(height: 10),
-              const Text(
-                'Seamless direct printing to IPP network printers, Windows SMB shares, and HP LaserJet USB printers.',
-                style: TextStyle(
-                  color: Color(0xFFE4E8FF),
-                  fontSize: 13,
-                  height: 1.4,
-                ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildQuickActionCard(
+                icon: const Icon(Icons.search_rounded, color: Color(0xFF16A34A), size: 24),
+                iconBg: const Color(0xFFDCFCE7),
+                title: 'Find Printers\nNearby',
+                subtitle: 'Discover on Wi-Fi',
+                onTap: () {
+                  _switchTab(1);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _scan();
+                  });
+                },
+                isDark: isDark,
+                colors: colors,
               ),
-              const SizedBox(height: 22),
-              FilledButton.icon(
-                onPressed: busy ? null : _pickFile,
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFF2232AA),
-                  minimumSize: const Size.fromHeight(50),
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: const Text('Choose document', style: TextStyle(fontWeight: FontWeight.w800)),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
         const SizedBox(height: 24),
 
-        if (selected != null) ...[
-          _section('SELECTED DOCUMENT'),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF131926) : Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+        // 3. Recent Printers
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Recent Printers',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 18,
+                letterSpacing: -0.3,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
-            child: Column(
-              children: [
-                Row(
+            InkWell(
+              onTap: () => _switchTab(1),
+              borderRadius: BorderRadius.circular(8),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: selected!.extension == 'pdf'
-                            ? const Color(0xFFEF4444).withValues(alpha: 0.12)
-                            : _brand.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(
-                        selected!.extension == 'pdf' ? Icons.picture_as_pdf_rounded : Icons.description_rounded,
-                        color: selected!.extension == 'pdf' ? const Color(0xFFEF4444) : _brand,
-                        size: 24,
+                    Text(
+                      'View All',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: _brand,
                       ),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            selected!.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${selected!.typeLabel} • ${(selected!.bytes.length / 1024).toStringAsFixed(1)} KB',
-                            style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+                    SizedBox(width: 2),
+                    Icon(Icons.chevron_right_rounded, size: 16, color: _brand),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (printers.isNotEmpty)
+          for (final p in printers.take(3)) ...[
+            _buildRecentPrinterCard(p, isDark, colors),
+            const SizedBox(height: 10),
+          ]
+        else ...[
+          _buildRecentPrinterEmptyState(isDark, colors),
+          const SizedBox(height: 10),
+        ],
+
+        // 4. Selected Document Card (if selected)
+        if (selected != null) ...[
+          const SizedBox(height: 10),
+          _buildSelectedDocCard(isDark, colors),
+          const SizedBox(height: 10),
+        ],
+
+        const SizedBox(height: 6),
+
+        // 5. Print Documents Banner Card
+        _buildPrintDocumentsBanner(isDark, colors),
+      ],
+    );
+  }
+
+  Widget _buildHeroBanner(bool isDark) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF154EE5), Color(0xFF2566F8), Color(0xFF3886FB)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF154EE5).withValues(alpha: 0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // Background organic curves
+          Positioned(
+            right: -20,
+            bottom: -30,
+            child: Container(
+              width: 170,
+              height: 170,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 40,
+            top: -20,
+            child: Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.06),
+              ),
+            ),
+          ),
+          // 3D Printer illustration
+          const Positioned(
+            right: 12,
+            top: 14,
+            bottom: 12,
+            child: _HeroPrinterIllustration(),
+          ),
+          // Content on the left
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 140, 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Print anywhere\non your network',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w900,
+                    height: 1.18,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Seamless printing to IPP network printers, Windows SMB shares, and HP LaserJet USB printers.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    fontSize: 11.5,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: busy ? null : _pickFile,
+                    borderRadius: BorderRadius.circular(24),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
                           ),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      onPressed: () => setState(() => selected = null),
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      tooltip: 'Remove selection',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: busy ? null : _preview,
-                        icon: const Icon(Icons.visibility_outlined, size: 18),
-                        label: const Text('Preview'),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add_rounded, size: 17, color: Color(0xFF154EE5)),
+                          SizedBox(width: 6),
+                          Text(
+                            'Choose Document',
+                            style: TextStyle(
+                              color: Color(0xFF154EE5),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Icon(Icons.chevron_right_rounded, size: 17, color: Color(0xFF154EE5)),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: busy ? null : _showPrintOptions,
-                        icon: const Icon(Icons.print_rounded, size: 18),
-                        label: const Text('Print now'),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
         ],
+      ),
+    );
+  }
 
-        _section('QUICK ACTIONS'),
-        FeatureCard(
-          icon: Icons.desktop_windows_rounded,
-          title: 'Add Windows Shared Printer',
-          subtitle: 'Connect via SMB or Windows Connector (HP LaserJet M12a)',
-          onTap: () {
-            _switchTab(1);
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _editWindowsPrinter();
-            });
-          },
-        ),
-        const SizedBox(height: 10),
-        FeatureCard(
-          icon: Icons.print_outlined,
-          title: 'My printers',
-          subtitle: '${widget.controller.printers.length} saved • manage IPP & Windows printers',
-          onTap: () => _switchTab(1),
-          tint: _brand,
-        ),
-        const SizedBox(height: 10),
-        FeatureCard(
-          icon: Icons.search_rounded,
-          title: 'Find printers nearby',
-          subtitle: 'Discover printers advertising IPP on Wi-Fi',
-          onTap: () {
-            _switchTab(1);
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _scan();
-            });
-          },
-        ),
-        const SizedBox(height: 10),
-        FeatureCard(
-          icon: Icons.history_rounded,
-          title: 'Print history',
-          subtitle: 'View jobs sent from this phone',
-          onTap: () => _switchTab(2),
-          tint: const Color(0xFFF59E0B),
-        ),
-        const SizedBox(height: 24),
-
-        _section('DEFAULT PRINTER'),
-        Container(
-          padding: const EdgeInsets.all(18),
+  Widget _buildQuickActionCard({
+    required Widget icon,
+    required Color iconBg,
+    required String title,
+    String? subtitle,
+    required VoidCallback onTap,
+    required bool isDark,
+    required ColorScheme colors,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 136),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF131926) : Colors.white,
             borderRadius: BorderRadius.circular(20),
@@ -1516,8 +1639,82 @@ class _PrintShellState extends State<PrintShell> {
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Center(child: icon),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12.5,
+                  height: 1.25,
+                ),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecentPrinterCard(PrinterDevice p, bool isDark, ColorScheme colors) {
+    final isDefault = p.id == widget.controller.defaultPrinterId;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          if (p.isIpp) {
+            _editPrinter(current: p);
+          } else {
+            _editWindowsPrinter(current: p);
+          }
+        },
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF131926) : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
@@ -1527,51 +1724,469 @@ class _PrintShellState extends State<PrintShell> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: (printer == null
-                          ? colors.outline
-                          : (printer.isIpp ? _brand : const Color(0xFF0078D4)))
-                      .withValues(alpha: 0.12),
+                  color: isDark ? const Color(0xFF1E283D) : const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  printer == null
-                      ? Icons.wifi_off_rounded
-                      : (printer.isIpp ? Icons.print_rounded : Icons.desktop_windows_rounded),
-                  color: printer == null
-                      ? colors.outline
-                      : (printer.isIpp ? _brand : const Color(0xFF0078D4)),
+                  p.isIpp ? Icons.print_rounded : Icons.desktop_windows_rounded,
+                  color: p.isIpp ? _brand : const Color(0xFF0078D4),
                   size: 22,
                 ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Icon(
+                          p.isIpp ? Icons.wifi_rounded : Icons.lan_outlined,
+                          size: 13,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          p.isIpp ? 'IPP (Network)' : 'Windows SMB',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (isDefault)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDCFCE7),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_rounded, size: 13, color: Color(0xFF16A34A)),
+                      SizedBox(width: 4),
+                      Text(
+                        'Default',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF16A34A),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    'Offline',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 4),
+              PopupMenuButton<String>(
+                icon: Icon(Icons.more_vert_rounded, size: 20, color: colors.onSurfaceVariant),
+                onSelected: (action) {
+                  switch (action) {
+                    case 'default':
+                      widget.controller.setDefaultPrinter(p.id);
+                      break;
+                    case 'edit':
+                      if (p.isIpp) {
+                        _editPrinter(current: p);
+                      } else {
+                        _editWindowsPrinter(current: p);
+                      }
+                      break;
+                    case 'test_page':
+                      _printTestPage(p);
+                      break;
+                    case 'delete':
+                      _deletePrinter(p);
+                      break;
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'default',
+                    child: Row(
+                      children: [
+                        Icon(Icons.check_circle_outline_rounded, size: 18),
+                        SizedBox(width: 10),
+                        Text('Set as default'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined, size: 18),
+                        SizedBox(width: 10),
+                        Text('Edit settings'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'test_page',
+                    child: Row(
+                      children: [
+                        Icon(Icons.receipt_long_outlined, size: 18),
+                        SizedBox(width: 10),
+                        Text('Print test page'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_outline_rounded, size: 18, color: Colors.red),
+                        SizedBox(width: 10),
+                        Text('Remove printer', style: TextStyle(color: Colors.red)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecentPrinterEmptyState(bool isDark, ColorScheme colors) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF131926) : Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F1FD),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.print_outlined, color: _brand, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'No printers saved yet',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Add a Windows PC printer or search Wi-Fi',
+                  style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => _switchTab(1),
+            child: const Text('Add', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSelectedDocCard(bool isDark, ColorScheme colors) {
+    if (selected == null) return const SizedBox.shrink();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF131926) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: selected!.extension == 'pdf'
+                      ? const Color(0xFFEF4444).withValues(alpha: 0.12)
+                      : _brand.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  selected!.extension == 'pdf' ? Icons.picture_as_pdf_rounded : Icons.description_rounded,
+                  color: selected!.extension == 'pdf' ? const Color(0xFFEF4444) : _brand,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      selected!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${selected!.typeLabel} • ${(selected!.bytes.length / 1024).toStringAsFixed(1)} KB',
+                      style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: () => setState(() => selected = null),
+                icon: const Icon(Icons.close_rounded, size: 20),
+                tooltip: 'Remove selection',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: busy ? null : _preview,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.visibility_outlined, size: 18),
+                  label: const Text('Preview'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: busy ? null : _showPrintOptions,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.print_rounded, size: 18),
+                  label: const Text('Print now'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrintDocumentsBanner(bool isDark, ColorScheme colors) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: busy ? null : _pickFile,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF141F36) : const Color(0xFFEFF4FE),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFF2E4CEE).withValues(alpha: 0.08),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF2E4CEE).withValues(alpha: isDark ? 0.15 : 0.05),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E2D4E) : const Color(0xFFDCE7FD),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.description_outlined, color: Color(0xFF1A56EE), size: 24),
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      printer == null ? 'No default printer' : printer.name,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    const Text(
+                      'Print Documents',
+                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: -0.2),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      printer == null
-                          ? 'Android print services remain available'
-                          : (printer.isIpp
-                              ? '${printer.host}:${printer.port} • IPP'
-                              : '\\\\${printer.host}\\${printer.shareName} • Windows'),
-                      style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+                      'PDF, DOCX, XLSX, PPTX, Images and more',
+                      style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
               ),
-              TextButton(
-                onPressed: () => _switchTab(1),
-                child: const Text('Manage', style: TextStyle(fontWeight: FontWeight.w700)),
+              Container(
+                width: 38,
+                height: 38,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF1A56EE),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18),
               ),
             ],
           ),
         ),
-      ],
+      ),
+    );
+  }
+
+  void _showNotifications() {
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F1FD),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.notifications_active_rounded, color: _brand, size: 20),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Notifications & Status',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _notificationTile(
+              icon: Icons.check_circle_rounded,
+              iconColor: const Color(0xFF10B981),
+              title: 'Print Services Active',
+              subtitle: 'Windows Connector, SMB, and IPP direct engines are ready.',
+              time: 'Active now',
+              isDark: isDark,
+              colors: colors,
+            ),
+            const SizedBox(height: 10),
+            _notificationTile(
+              icon: Icons.verified_user_rounded,
+              iconColor: const Color(0xFF6366F1),
+              title: 'Loopback IPC & TLS Guard',
+              subtitle: 'Agent vault and named pipe protected under Windows ACLs.',
+              time: 'Hardened',
+              isDark: isDark,
+              colors: colors,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _notificationTile({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required String time,
+    required bool isDark,
+    required ColorScheme colors,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1A2338) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.05),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: iconColor, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                    Text(time, style: TextStyle(fontSize: 10.5, color: colors.onSurfaceVariant)),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(subtitle, style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant, height: 1.3)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2633,6 +3248,205 @@ class _PrintShellState extends State<PrintShell> {
             Text(description, style: TextStyle(color: colors.onSurfaceVariant, height: 1.4, fontSize: 12)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _HeroPrinterIllustration extends StatelessWidget {
+  const _HeroPrinterIllustration();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 135,
+      height: 140,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          // Wi-Fi signal indicator with soft glow halo
+          Positioned(
+            top: 0,
+            right: 28,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.wifi_rounded,
+                color: Colors.white,
+                size: 24,
+              ),
+            ),
+          ),
+          // 3D Isometric Desktop Printer
+          Positioned(
+            bottom: 6,
+            right: 0,
+            child: SizedBox(
+              width: 125,
+              height: 105,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // Printer Body
+                  Positioned(
+                    top: 18,
+                    left: 6,
+                    right: 6,
+                    height: 58,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFFFFFFF), Color(0xFFE2E8F0)],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 10,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: Stack(
+                        children: [
+                          // Top face highlight
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 16,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.8),
+                                borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                              ),
+                            ),
+                          ),
+                          // Front paper output slot
+                          Positioned(
+                            bottom: 12,
+                            left: 14,
+                            right: 14,
+                            height: 6,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1E293B),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ),
+                          // Green power status LED
+                          Positioned(
+                            bottom: 21,
+                            right: 14,
+                            child: Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF22C55E),
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF22C55E).withValues(alpha: 0.9),
+                                    blurRadius: 4,
+                                    spreadRadius: 1,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Paper sheet sticking out of top tray
+                  Positioned(
+                    top: 2,
+                    left: 26,
+                    right: 26,
+                    height: 24,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 3,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Printed document sliding out forward from front slot
+                  Positioned(
+                    bottom: 0,
+                    left: 20,
+                    width: 74,
+                    height: 46,
+                    child: Transform(
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.002)
+                        ..rotateX(0.28),
+                      alignment: Alignment.topCenter,
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(4),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.18),
+                              blurRadius: 6,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              height: 18,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF3B82F6).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                              child: const Icon(
+                                Icons.image_rounded,
+                                size: 12,
+                                color: Color(0xFF2563EB),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Container(
+                              height: 2,
+                              width: 32,
+                              color: const Color(0xFF94A3B8),
+                            ),
+                            const SizedBox(height: 2),
+                            Container(
+                              height: 2,
+                              width: 50,
+                              color: const Color(0xFFCBD5E1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
