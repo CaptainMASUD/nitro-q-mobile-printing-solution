@@ -521,42 +521,76 @@ class _PrintShellState extends State<PrintShell> {
 
   Future<Uint8List?> _getPdf({
     PrintJobOptions options = const PrintJobOptions(),
+    bool showOverlay = true,
   }) async {
     if (selected == null) {
       _notice('Choose a document first.');
       return null;
     }
     try {
-      _setBusy(
-        true,
-        title: 'Preparing Document...',
-        subtitle: 'Converting "${selected!.name}" into a print-ready PDF.',
-      );
+      if (showOverlay) {
+        _setBusy(
+          true,
+          title: 'Preparing Document...',
+          subtitle: 'Converting "${selected!.name}" into a print-ready PDF.',
+        );
+      }
       return await documents.asPdf(selected!, options: options);
     } catch (e) {
       _notice(_errorText(e));
       return null;
     } finally {
-      if (mounted) _setBusy(false);
+      if (showOverlay && mounted) _setBusy(false);
     }
   }
 
-  Future<void> _preview() async {
-    final bytes = await _getPdf();
-    if (bytes == null || !mounted) return;
-    await Navigator.push(
+  Future<void> _preview({
+    PrintJobOptions options = const PrintJobOptions(),
+    bool showOverlay = true,
+  }) async {
+    final doc = selected;
+    final bytes = await _getPdf(options: options, showOverlay: showOverlay);
+    if (bytes == null || doc == null || !mounted) return;
+    final colors = Theme.of(context).colorScheme;
+    final pageFormat =
+        options.paperSize.pdfPageFormat(landscape: options.landscape);
+
+    await AppRoute.push<void>(
       context,
-      MaterialPageRoute(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: Text(selected!.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          body: PdfPreview(
-            build: (PdfPageFormat format) async => bytes,
-            canChangeOrientation: false,
-            canChangePageFormat: false,
-            allowPrinting: true,
-            allowSharing: true,
-            pdfFileName: selected!.name.endsWith('.pdf') ? selected!.name : '${selected!.name}.pdf',
+      Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                doc.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              Text(
+                options.summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ),
+        ),
+        body: PdfPreview(
+          build: (PdfPageFormat format) async => bytes,
+          initialPageFormat: pageFormat,
+          canChangeOrientation: false,
+          canChangePageFormat: false,
+          allowPrinting: true,
+          allowSharing: true,
+          pdfFileName:
+              doc.name.endsWith('.pdf') ? doc.name : '${doc.name}.pdf',
         ),
       ),
     );
@@ -764,6 +798,7 @@ class _PrintShellState extends State<PrintShell> {
       builder: (_) => PrintOptionsSheet(
         document: selected!,
         printers: widget.controller.printers,
+        onPreview: (options) => _preview(options: options, showOverlay: false),
         onSelectSystem: (options) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _systemPrint(options: options);

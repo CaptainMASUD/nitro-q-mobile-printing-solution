@@ -109,6 +109,7 @@ void main() {
               body: PrintOptionsSheet(
                 document: sampleDoc,
                 printers: const [samplePrinter],
+                onPreview: (_) async {},
                 onSelectSystem: (_) {},
                 onSelectPrinter: (_, __) {},
               ),
@@ -160,5 +161,42 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(chosen?.photosPerPage, 4);
+  });
+
+  testWidgets('PrintOptionsSheet Eye preview icon validates and forwards selected settings',
+      (tester) async {
+    PrintJobOptions? previewedOptions;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: PrintOptionsSheet(
+            document: sampleDoc,
+            printers: const [samplePrinter],
+            onPreview: (opts) async => previewedOptions = opts,
+            onSelectSystem: (_) {},
+            onSelectPrinter: (_, __) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.visibility_rounded), findsOneWidget);
+
+    await tester.tap(find.text('Landscape'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Legal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Preview'));
+    await tester.pumpAndSettle();
+
+    expect(previewedOptions?.landscape, isTrue);
+    expect(previewedOptions?.paperSize, PrintPaperSize.legal);
+    expect(previewedOptions?.copies, 2);
   });
 }

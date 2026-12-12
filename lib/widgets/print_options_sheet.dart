@@ -3,6 +3,7 @@ import '../models/print_job_options.dart';
 import '../models/printer_device.dart';
 import '../services/document_service.dart';
 import '../theme/app_theme.dart';
+import 'app_loaders.dart';
 import 'app_transitions.dart';
 import 'feature_card.dart';
 
@@ -15,6 +16,7 @@ class PrintOptionsSheet extends StatefulWidget {
     required this.printers,
     required this.onSelectSystem,
     required this.onSelectPrinter,
+    this.onPreview,
   });
 
   final SelectedDocument document;
@@ -22,6 +24,7 @@ class PrintOptionsSheet extends StatefulWidget {
   final void Function(PrintJobOptions options) onSelectSystem;
   final void Function(PrinterDevice printer, PrintJobOptions options)
       onSelectPrinter;
+  final Future<void> Function(PrintJobOptions options)? onPreview;
 
   @override
   State<PrintOptionsSheet> createState() => _PrintOptionsSheetState();
@@ -34,6 +37,7 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   bool _landscape = false;
   PrintScaleMode _scaleMode = PrintScaleMode.fit;
   int _photosPerPage = 1;
+  bool _previewing = false;
   final TextEditingController _rangeController = TextEditingController();
   final ValueNotifier<String?> _rangeError = ValueNotifier<String?>(null);
 
@@ -85,6 +89,17 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
     if (opts == null) return;
     Navigator.pop(context);
     widget.onSelectPrinter(printer, opts);
+  }
+
+  Future<void> _handlePreview() async {
+    final opts = _buildValidatedOptions();
+    if (opts == null || widget.onPreview == null) return;
+    setState(() => _previewing = true);
+    try {
+      await widget.onPreview!(opts);
+    } finally {
+      if (mounted) setState(() => _previewing = false);
+    }
   }
 
   Widget _chip({
@@ -260,6 +275,35 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                         ],
                       ),
                     ),
+                    if (widget.onPreview != null) ...[
+                      const SizedBox(width: 8),
+                      TappableScale(
+                        child: Tooltip(
+                          message: 'Preview',
+                          child: Material(
+                            color: brand.withValues(alpha: isDark ? 0.22 : 0.11),
+                            borderRadius: BorderRadius.circular(12),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: _previewing ? null : _handlePreview,
+                              child: SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: Center(
+                                  child: _previewing
+                                      ? const InlineSpinner(size: 16, color: brand)
+                                      : const Icon(
+                                          Icons.visibility_rounded,
+                                          size: 20,
+                                          color: brand,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
