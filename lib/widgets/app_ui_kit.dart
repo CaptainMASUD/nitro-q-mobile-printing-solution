@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'app_glass_popup.dart';
 import 'app_loaders.dart';
 
 /// Unified section header used consistently across tabs and settings forms.
@@ -348,27 +349,15 @@ class PrintingProgressOverlay extends StatelessWidget {
 
     return Positioned.fill(
       child: ColoredBox(
-        color: Colors.black.withValues(alpha: isDark ? 0.62 : 0.36),
+        color: Colors.black.withValues(alpha: isDark ? 0.52 : 0.28),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 28),
-                padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkDialog : Colors.white,
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: AppColors.cardBorder(isDark)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.24),
-                      blurRadius: 28,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
-                ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: AppGlassSurface(
+                borderRadius: BorderRadius.circular(28),
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [

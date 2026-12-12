@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'app_glass_popup.dart';
 import 'app_transitions.dart';
 
 /// Descriptor for one option inside [AppActionMenuButton]'s custom popover menu.
@@ -303,118 +304,97 @@ class _ActionMenuCard<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? AppColors.darkDialog : Colors.white;
-    final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.11)
-        : Colors.black.withValues(alpha: 0.08);
 
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: borderColor),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(19),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (menuTitle != null && menuTitle!.trim().isNotEmpty) ...[
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.03)
-                        : const Color(0xFFF8FAFC),
-                    child: Row(
-                      children: [
-                        if (menuIcon != null) ...[
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: menuAccent.withValues(
-                                alpha: isDark ? 0.22 : 0.12,
-                              ),
-                              borderRadius: BorderRadius.circular(8.5),
-                            ),
-                            child: Icon(menuIcon, size: 15.5, color: menuAccent),
+    return AppGlassSurface(
+      borderRadius: BorderRadius.circular(20),
+      blurSigma: 14,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (menuTitle != null && menuTitle!.trim().isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : Colors.white.withValues(alpha: 0.45),
+                child: Row(
+                  children: [
+                    if (menuIcon != null) ...[
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: menuAccent.withValues(
+                            alpha: isDark ? 0.22 : 0.12,
                           ),
-                          const SizedBox(width: 9),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                menuTitle!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12.5,
-                                  letterSpacing: -0.1,
-                                ),
-                              ),
-                              if (menuSubtitle != null &&
-                                  menuSubtitle!.trim().isNotEmpty)
-                                Text(
-                                  menuSubtitle!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    color: colors.onSurfaceVariant,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                            ],
-                          ),
+                          borderRadius: BorderRadius.circular(8.5),
                         ),
-                      ],
+                        child: Icon(menuIcon, size: 15.5, color: menuAccent),
+                      ),
+                      const SizedBox(width: 9),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            menuTitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                              letterSpacing: -0.1,
+                            ),
+                          ),
+                          if (menuSubtitle != null &&
+                              menuSubtitle!.trim().isNotEmpty)
+                            Text(
+                              menuSubtitle!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
+                  ],
+                ),
+              ),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
+            ],
+            const SizedBox(height: 5),
+            for (final item in items) ...[
+              if (item.showDividerBefore)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
                   ),
-                  Divider(
+                  child: Divider(
                     height: 1,
                     thickness: 1,
-                    color: AppColors.cardBorder(isDark),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.06),
                   ),
-                ],
-                const SizedBox(height: 5),
-                for (final item in items) ...[
-                  if (item.showDividerBefore)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      child: Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: AppColors.cardBorder(isDark),
-                      ),
-                    ),
-                  _ActionMenuRow<T>(item: item),
-                ],
-              ],
-            ),
-          ),
+                ),
+              _ActionMenuRow<T>(item: item),
+            ],
+          ],
         ),
       ),
     );

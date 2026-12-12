@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_glass_popup.dart';
 
 /// Fast, GPU-light horizontal slide + fade route transition that avoids
 /// Android's heavy full-screen zoom scaling pass during form navigation.
@@ -78,11 +79,12 @@ abstract final class AppModal {
     required WidgetBuilder builder,
     bool barrierDismissible = true,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return showGeneralDialog<T>(
       context: context,
       barrierDismissible: barrierDismissible,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black.withValues(alpha: 0.45),
+      barrierColor: Colors.black.withValues(alpha: isDark ? 0.50 : 0.28),
       transitionDuration: const Duration(milliseconds: 190),
       pageBuilder: (ctx, animation, secondaryAnimation) => builder(ctx),
       transitionBuilder: (ctx, animation, secondaryAnimation, child) {
@@ -98,6 +100,58 @@ abstract final class AppModal {
           child: ScaleTransition(
             scale: scale,
             child: RepaintBoundary(child: child),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Presents a custom frosted glassmorphism bottom sheet with sleek minimal
+  /// top handle and smooth animation.
+  static Future<T?> showGlassBottomSheet<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+    bool isScrollControlled = true,
+    bool showHandle = true,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: isScrollControlled,
+      showDragHandle: false,
+      elevation: 0,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: isDark ? 0.52 : 0.28),
+      sheetAnimationStyle: sheetAnimationStyle,
+      builder: (sheetCtx) {
+        final colors = Theme.of(sheetCtx).colorScheme;
+        return Padding(
+          padding: EdgeInsets.only(
+            top: MediaQuery.paddingOf(sheetCtx).top + 12,
+          ),
+          child: AppGlassSurface(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            isSheet: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showHandle)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 6),
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: colors.onSurface.withValues(
+                          alpha: isDark ? 0.26 : 0.16,
+                        ),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                Flexible(child: builder(sheetCtx)),
+              ],
+            ),
           ),
         );
       },

@@ -24,6 +24,7 @@ import 'services/shared_intent_service.dart';
 import 'services/smb_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/host_pairing_helper.dart';
+import 'widgets/app_glass_popup.dart';
 import 'widgets/app_loaders.dart';
 import 'widgets/app_transitions.dart';
 import 'widgets/app_ui_kit.dart';
@@ -832,11 +833,8 @@ class _PrintShellState extends State<PrintShell> {
       return;
     }
 
-    showModalBottomSheet<void>(
+    AppModal.showGlassBottomSheet<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      sheetAnimationStyle: AppModal.sheetAnimationStyle,
       builder: (_) => PrintOptionsSheet(
         document: selected!,
         printers: widget.controller.printers,
@@ -905,51 +903,25 @@ class _PrintShellState extends State<PrintShell> {
         if (!mounted) return;
         await AppModal.showSmoothDialog<void>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 24),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        capability.displayName.isNotEmpty ? capability.displayName : device.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const Text(
-                        'IPP Network Diagnostics',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            content: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(16),
-              ),
+          builder: (ctx) => AppGlassDialog(
+            title: capability.displayName.isNotEmpty
+                ? capability.displayName
+                : device.name,
+            subtitle: 'IPP Network Diagnostics',
+            icon: Icons.check_circle_rounded,
+            accentColor: AppColors.success,
+            content: AppGlassTile(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _diagRow('Protocol', 'IPP/1.1'),
                   _diagRow('Status', capability.state),
-                  _diagRow('PDF Support', capability.acceptsPdf ? 'Supported (Direct)' : 'Not Advertised'),
-                  const SizedBox(height: 8),
+                  _diagRow(
+                    'PDF Support',
+                    capability.acceptsPdf ? 'Supported (Direct)' : 'Not Advertised',
+                  ),
+                  const SizedBox(height: 4),
                   Text(
                     'Formats: ${capability.supportedFormats.join(', ')}',
                     style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
@@ -957,40 +929,49 @@ class _PrintShellState extends State<PrintShell> {
                 ],
               ),
             ),
-            actions: [
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            actions: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
                       ),
-                      child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                    child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _printTestPage(device);
+                      });
+                    },
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                    icon: const Icon(Icons.print_rounded, size: 17),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Print Test Page',
+                        maxLines: 1,
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (mounted) _printTestPage(device);
-                        });
-                      },
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
-                      icon: const Icon(Icons.print_rounded, size: 18),
-                      label: const Text('Print Test Page', style: TextStyle(fontWeight: FontWeight.w800)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         );
       } else {
@@ -1004,91 +985,71 @@ class _PrintShellState extends State<PrintShell> {
 
         await AppModal.showSmoothDialog<void>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: (result.isReachable ? const Color(0xFF10B981) : const Color(0xFFEF4444)).withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    result.isReachable ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-                    color: result.isReachable ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        effective.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        result.isReachable ? 'Connection Verified' : 'Connection Failed',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: result.isReachable ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          builder: (ctx) => AppGlassDialog(
+            title: effective.name,
+            subtitle: result.isReachable
+                ? 'Connection Verified'
+                : 'Connection Failed',
+            icon: result.isReachable
+                ? Icons.check_circle_rounded
+                : Icons.error_outline_rounded,
+            accentColor:
+                result.isReachable ? AppColors.success : AppColors.danger,
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                      ),
-                    ),
+                  AppGlassTile(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _diagRow('Host PC', device.host),
-                        _diagRow('Share Name', device.shareName.isNotEmpty ? device.shareName : device.name),
-                        _diagRow('Mode', device.useConnector ? 'Windows Print Connector' : 'Direct SMB2/3 Spooler'),
-                        if (result.dialect != null) _diagRow('Dialect', result.dialect!),
+                        _diagRow(
+                          'Share Name',
+                          device.shareName.isNotEmpty
+                              ? device.shareName
+                              : device.name,
+                        ),
+                        _diagRow(
+                          'Mode',
+                          device.useConnector
+                              ? 'Windows Print Connector'
+                              : 'Direct SMB2/3 Spooler',
+                        ),
+                        if (result.dialect != null)
+                          _diagRow('Dialect', result.dialect!),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: result.isReachable
-                          ? (isDark ? const Color(0xFF0E2A1E) : const Color(0xFFE6F7F0))
-                          : (isDark ? const Color(0xFF321315) : const Color(0xFFFEE2E2)),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: (result.isReachable ? const Color(0xFF10B981) : const Color(0xFFEF4444)).withValues(alpha: 0.35),
-                      ),
+                  const SizedBox(height: 10),
+                  AppGlassTile(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
                     ),
+                    borderRadius: 14,
+                    tintColor: (result.isReachable
+                            ? AppColors.success
+                            : AppColors.danger)
+                        .withValues(alpha: isDark ? 0.14 : 0.08),
+                    borderColor: (result.isReachable
+                            ? AppColors.success
+                            : AppColors.danger)
+                        .withValues(alpha: 0.30),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Icon(
-                          result.isReachable ? Icons.check_circle_outline_rounded : Icons.info_outline_rounded,
-                          color: result.isReachable ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                          size: 18,
+                          result.isReachable
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.info_outline_rounded,
+                          color: result.isReachable
+                              ? AppColors.success
+                              : AppColors.danger,
+                          size: 17,
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             headline,
@@ -1097,8 +1058,12 @@ class _PrintShellState extends State<PrintShell> {
                               fontWeight: FontWeight.w600,
                               height: 1.35,
                               color: result.isReachable
-                                  ? (isDark ? const Color(0xFF34D399) : const Color(0xFF065F46))
-                                  : (isDark ? const Color(0xFFF87171) : const Color(0xFF991B1B)),
+                                  ? (isDark
+                                      ? const Color(0xFF34D399)
+                                      : const Color(0xFF065F46))
+                                  : (isDark
+                                      ? const Color(0xFFF87171)
+                                      : const Color(0xFF991B1B)),
                             ),
                           ),
                         ),
@@ -1106,29 +1071,34 @@ class _PrintShellState extends State<PrintShell> {
                     ),
                   ),
                   if (note.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF261E0A) : const Color(0xFFFEF9C3),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
-                        ),
+                    const SizedBox(height: 8),
+                    AppGlassTile(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
                       ),
+                      borderRadius: 14,
+                      tintColor: AppColors.warning
+                          .withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderColor: AppColors.warning.withValues(alpha: 0.30),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.lightbulb_outline_rounded, color: Color(0xFFF59E0B), size: 18),
-                          const SizedBox(width: 10),
+                          const Icon(
+                            Icons.lightbulb_outline_rounded,
+                            color: AppColors.warning,
+                            size: 17,
+                          ),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               note.replaceFirst('Note: ', ''),
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 11.5,
                                 height: 1.35,
-                                color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF854D0E),
+                                color: isDark
+                                    ? const Color(0xFFFDE68A)
+                                    : const Color(0xFF854D0E),
                               ),
                             ),
                           ),
@@ -1139,42 +1109,51 @@ class _PrintShellState extends State<PrintShell> {
                 ],
               ),
             ),
-            actions: [
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            actions: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
                       ),
-                      child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                    child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                if (result.isReachable) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) _printTestPage(device);
+                        });
+                      },
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                      ),
+                      icon: const Icon(Icons.print_rounded, size: 17),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Print Test Page',
+                          maxLines: 1,
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
                     ),
                   ),
-                  if (result.isReachable) ...[
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton.icon(
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _printTestPage(device);
-                          });
-                        },
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        ),
-                        icon: const Icon(Icons.print_rounded, size: 18),
-                        label: const Text('Print Test Page', style: TextStyle(fontWeight: FontWeight.w800)),
-                      ),
-                    ),
-                  ],
                 ],
-              ),
-            ],
+              ],
+            ),
           ),
         );
       }
@@ -1238,57 +1217,13 @@ class _PrintShellState extends State<PrintShell> {
   }
 
   Future<void> _deletePrinter(PrinterDevice p) async {
-    final colors = Theme.of(context).colorScheme;
     final confirmed = await AppModal.showSmoothDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: colors.error.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.delete_outline_rounded, color: colors.error, size: 22),
-            ),
-            const SizedBox(width: 12),
-            const Text('Remove printer?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-          ],
-        ),
-        content: Text(
-          'Remove "${p.name}" from your saved printers list?',
-          style: TextStyle(color: colors.onSurfaceVariant),
-        ),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.error,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Remove', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-        ],
+      builder: (_) => AppConfirmDialog(
+        title: 'Remove printer?',
+        message: 'Remove "${p.name}" from saved printers?',
+        confirmLabel: 'Remove',
+        isDestructive: true,
       ),
     );
     if (confirmed == true && mounted) {
@@ -1545,7 +1480,6 @@ class _PrintShellState extends State<PrintShell> {
 
   void _showNotifications() {
     final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final printers = widget.controller.printers;
     final hosts = widget.controller.hosts;
     final onlineHosts = hosts.where((h) => h.status == HostHealthStatus.online).length;
@@ -1554,117 +1488,125 @@ class _PrintShellState extends State<PrintShell> {
     final defaultPrinter = widget.controller.defaultPrinter;
     final lastRecord = widget.controller.history.firstOrNull;
 
-    showModalBottomSheet(
+    AppModal.showGlassBottomSheet<void>(
       context: context,
-      sheetAnimationStyle: AppModal.sheetAnimationStyle,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                HeroIconBadge(
-                  icon: Icons.notifications_active_rounded,
-                  size: 46,
-                  color: _hasAttentionAlert ? AppColors.warning : _brand,
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'System & Printer Status',
-                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  HeroIconBadge(
+                    icon: Icons.notifications_active_rounded,
+                    size: 42,
+                    color: _hasAttentionAlert ? AppColors.warning : _brand,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _notificationTile(
-              icon: printers.isNotEmpty
-                  ? Icons.print_rounded
-                  : Icons.add_circle_outline_rounded,
-              iconColor: printers.isNotEmpty ? AppColors.success : _brand,
-              title: printers.isNotEmpty
-                  ? '${printers.length} Saved Printer${printers.length == 1 ? '' : 's'} Ready'
-                  : 'No Saved Printers Yet',
-              subtitle: defaultPrinter != null
-                  ? 'Default printer: ${defaultPrinter.name}'
-                  : 'Scan a PC QR code or Wi-Fi network to add your first printer.',
-              time: printers.isNotEmpty ? 'Ready' : 'Setup',
-              isDark: isDark,
-              colors: colors,
-            ),
-            const SizedBox(height: 10),
-            _notificationTile(
-              icon: authIssues.isNotEmpty || errorHosts.isNotEmpty
-                  ? Icons.warning_amber_rounded
-                  : Icons.desktop_windows_rounded,
-              iconColor: authIssues.isNotEmpty || errorHosts.isNotEmpty
-                  ? AppColors.warning
-                  : (hosts.isNotEmpty ? AppColors.windowsBlue : colors.outline),
-              title: hosts.isEmpty
-                  ? 'No Windows Host Paired'
-                  : '${hosts.length} Paired Windows PC${hosts.length == 1 ? '' : 's'}',
-              subtitle: authIssues.isNotEmpty
-                  ? '${authIssues.first.name} needs re-pairing (token expired or revoked).'
-                  : (errorHosts.isNotEmpty
-                      ? '${errorHosts.first.name} was unreachable on last check.'
-                      : (hosts.isEmpty
-                          ? 'Pair your printer-sharing PC via QR code or 8-digit PIN.'
-                          : '$onlineHosts confirmed online • TLS fingerprint pinned.')),
-              time: authIssues.isNotEmpty
-                  ? 'Action needed'
-                  : (hosts.isEmpty ? 'Optional' : '$onlineHosts online'),
-              isDark: isDark,
-              colors: colors,
-            ),
-            if (lastRecord != null) ...[
-              const SizedBox(height: 10),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'System & Printer Status',
+                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
               _notificationTile(
-                icon: lastRecord.status == 'Failed'
-                    ? Icons.error_outline_rounded
-                    : Icons.check_circle_rounded,
-                iconColor: lastRecord.status == 'Failed'
-                    ? AppColors.danger
-                    : AppColors.success,
-                title: 'Last Print: ${lastRecord.fileName}',
-                subtitle: '${lastRecord.destination} • ${lastRecord.status}',
-                time: _formatDate(lastRecord.date),
-                isDark: isDark,
+                icon: printers.isNotEmpty
+                    ? Icons.print_rounded
+                    : Icons.add_circle_outline_rounded,
+                iconColor: printers.isNotEmpty ? AppColors.success : _brand,
+                title: printers.isNotEmpty
+                    ? '${printers.length} Saved Printer${printers.length == 1 ? '' : 's'} Ready'
+                    : 'No Saved Printers Yet',
+                subtitle: defaultPrinter != null
+                    ? 'Default printer: ${defaultPrinter.name}'
+                    : 'Scan a PC QR code or Wi-Fi network to add a printer.',
+                time: printers.isNotEmpty ? 'Ready' : 'Setup',
                 colors: colors,
               ),
-            ],
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _openPrintHosts();
-                    },
-                    icon: const Icon(Icons.dns_rounded, size: 18),
-                    label: const Text('Print Hosts'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _scanHostQrCode();
-                    },
-                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                    label: const Text('Scan QR'),
-                  ),
+              const SizedBox(height: 8),
+              _notificationTile(
+                icon: authIssues.isNotEmpty || errorHosts.isNotEmpty
+                    ? Icons.warning_amber_rounded
+                    : Icons.desktop_windows_rounded,
+                iconColor: authIssues.isNotEmpty || errorHosts.isNotEmpty
+                    ? AppColors.warning
+                    : (hosts.isNotEmpty ? AppColors.windowsBlue : colors.outline),
+                title: hosts.isEmpty
+                    ? 'No Windows Host Paired'
+                    : '${hosts.length} Paired Windows PC${hosts.length == 1 ? '' : 's'}',
+                subtitle: authIssues.isNotEmpty
+                    ? '${authIssues.first.name} needs re-pairing.'
+                    : (errorHosts.isNotEmpty
+                        ? '${errorHosts.first.name} unreachable on last check.'
+                        : (hosts.isEmpty
+                            ? 'Pair a Windows PC via QR or 8-digit PIN.'
+                            : '$onlineHosts online • TLS pinned')),
+                time: authIssues.isNotEmpty
+                    ? 'Action needed'
+                    : (hosts.isEmpty ? 'Optional' : '$onlineHosts online'),
+                colors: colors,
+              ),
+              if (lastRecord != null) ...[
+                const SizedBox(height: 8),
+                _notificationTile(
+                  icon: lastRecord.status == 'Failed'
+                      ? Icons.error_outline_rounded
+                      : Icons.check_circle_rounded,
+                  iconColor: lastRecord.status == 'Failed'
+                      ? AppColors.danger
+                      : AppColors.success,
+                  title: 'Last Print: ${lastRecord.fileName}',
+                  subtitle: '${lastRecord.destination} • ${lastRecord.status}',
+                  time: _formatDate(lastRecord.date),
+                  colors: colors,
                 ),
               ],
-            ),
-          ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _openPrintHosts();
+                      },
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                      ),
+                      icon: const Icon(Icons.dns_rounded, size: 17),
+                      label: const Text('Print Hosts'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _scanHostQrCode();
+                      },
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                      ),
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                      label: const Text('Scan QR'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1676,22 +1618,15 @@ class _PrintShellState extends State<PrintShell> {
     required String title,
     required String subtitle,
     required String time,
-    required bool isDark,
     required ColorScheme colors,
   }) {
-    return Container(
+    return AppGlassTile(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A2338) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.05),
-        ),
-      ),
+      borderRadius: 14,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: iconColor, size: 20),
+          Icon(icon, color: iconColor, size: 19),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1712,7 +1647,7 @@ class _PrintShellState extends State<PrintShell> {
                     Text(time, style: TextStyle(fontSize: 10.5, color: colors.onSurfaceVariant)),
                   ],
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(subtitle, style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant, height: 1.3)),
               ],
             ),

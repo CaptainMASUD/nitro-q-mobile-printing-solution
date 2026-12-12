@@ -5,9 +5,9 @@ import '../screens/qr_scanner_screen.dart';
 import '../services/app_controller.dart';
 import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_glass_popup.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
-import '../widgets/app_ui_kit.dart';
 
 class HostPairingHelper {
   const HostPairingHelper._();
@@ -71,15 +71,15 @@ class HostPairingHelper {
     required String rawPayload,
     required WindowsConnectorService connector,
   }) async {
-    showDialog<void>(
+    AppModal.showSmoothDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => PopScope(
         canPop: false,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        child: AppGlassDialog(
+          maxWidth: 340,
           content: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -129,41 +129,16 @@ class HostPairingHelper {
       if (!context.mounted) return null;
 
       final message = err.toString().replaceFirst('Exception: ', '');
-      final openEditor = await showDialog<bool>(
+      final openEditor = await AppModal.showSmoothDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          title: const Row(
-            children: [
-              HeroIconBadge(
-                icon: Icons.qr_code_scanner_rounded,
-                size: 54,
-                color: AppColors.danger,
-                badgeIcon: Icons.error_outline_rounded,
-              ),
-              SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'QR Pairing Failed',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            '$message\n\nMake sure your phone is on the same Wi-Fi as the Server PC and try again or edit the link.',
-            style: const TextStyle(fontSize: 13, height: 1.4),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Close'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Edit / Retry'),
-            ),
-          ],
+        builder: (_) => AppConfirmDialog(
+          title: 'QR Pairing Failed',
+          message:
+              '$message\n\nCheck Wi-Fi connectivity with your PC and retry.',
+          cancelLabel: 'Close',
+          confirmLabel: 'Edit / Retry',
+          icon: Icons.qr_code_scanner_rounded,
+          accentColor: AppColors.danger,
         ),
       );
 
@@ -420,48 +395,11 @@ class HostPairingHelper {
             }
           }
 
-          return AlertDialog(
-            insetPadding:
-                const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF0078D4), Color(0xFF2B88D8)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.key_rounded,
-                      color: Colors.white, size: 22),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Pair Windows PC',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 17),
-                      ),
-                      Text(
-                        'TLS Pinned Device Pairing',
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.normal,
-                            color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          return AppGlassDialog(
+            title: 'Pair Windows PC',
+            subtitle: 'TLS Pinned Device Pairing',
+            icon: Icons.key_rounded,
+            accentColor: AppColors.windowsBlue,
             content: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: Column(
@@ -557,7 +495,7 @@ class HostPairingHelper {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Enter the IP and 8-digit PIN shown in Universal Print Host on Windows.',
+                      'Check Universal Print Host on Windows for IP & PIN.',
                       style: TextStyle(
                         fontSize: 11,
                         color: colors.onSurfaceVariant,
@@ -582,7 +520,7 @@ class HostPairingHelper {
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(0, 44),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(13),
                           ),
                         ),
                         icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
@@ -604,26 +542,15 @@ class HostPairingHelper {
                         prefixIcon: Icon(Icons.qr_code_2_rounded),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'On Windows Host -> Device Pairing -> scan the QR code with the button above or click "Copy Pairing Link".',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
                   ],
                   if (statusError.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
+                    AppGlassTile(
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF321315)
-                            : const Color(0xFFFEE2E2),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                      borderRadius: 12,
+                      tintColor: AppColors.danger
+                          .withValues(alpha: isDark ? 0.16 : 0.08),
+                      borderColor: AppColors.danger.withValues(alpha: 0.30),
                       child: Text(
                         statusError,
                         style: TextStyle(
@@ -639,59 +566,58 @@ class HostPairingHelper {
                 ],
               ),
             ),
-            actions: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: OutlinedButton(
-                      onPressed:
-                          pairing ? null : () => Navigator.pop(dlgCtx),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 46),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
+            actions: Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: OutlinedButton(
+                    onPressed: pairing ? null : () => Navigator.pop(dlgCtx),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
                       ),
-                      child: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'Cancel',
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Cancel',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 3,
-                    child: FilledButton.icon(
-                      onPressed: pairing ? null : submit,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 46),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: FilledButton.icon(
+                    onPressed: pairing ? null : submit,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
                       ),
-                      icon: pairing
-                          ? const InlineSpinner(size: 16, color: Colors.white)
-                          : const Icon(Icons.lock_open_rounded, size: 18),
-                      label: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          pairing ? 'Pairing...' : 'Pair Securely',
-                          maxLines: 1,
-                          softWrap: false,
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
+                    ),
+                    icon: pairing
+                        ? const InlineSpinner(size: 16, color: Colors.white)
+                        : const Icon(Icons.lock_open_rounded, size: 17),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        pairing ? 'Pairing...' : 'Pair Securely',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                     ),
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -729,101 +655,27 @@ class HostPairingHelper {
     String? machineName,
     required String fingerprintSha256,
   }) async {
-    final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final confirmed = await AppModal.showSmoothDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.verified_user_outlined, color: Color(0xFF0078D4)),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Verify PC Certificate',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-              ),
+      builder: (_) => AppConfirmDialog(
+        title: 'Verify PC Certificate',
+        message:
+            'Confirm fingerprint matches "Network & Security" on ${machineName ?? host} ($host:$port):',
+        confirmLabel: 'Trust & Pair',
+        icon: Icons.verified_user_outlined,
+        accentColor: AppColors.windowsBlue,
+        extraContent: AppGlassTile(
+          padding: const EdgeInsets.all(12),
+          borderRadius: 12,
+          child: SelectableText(
+            fingerprintSha256,
+            style: const TextStyle(
+              fontFamily: 'JetBrainsMono',
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
             ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Confirm this matches the SHA-256 fingerprint under "Network & Security" on ${machineName ?? host} ($host:$port):',
-              style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: SelectableText(
-                fingerprintSha256,
-                style: const TextStyle(
-                  fontFamily: 'JetBrainsMono',
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'Cancel',
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 3,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'Trust & Pair',
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ),
-              ),
-            ],
           ),
-        ],
+        ),
       ),
     );
     return confirmed == true;

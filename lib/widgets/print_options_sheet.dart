@@ -3,6 +3,7 @@ import '../models/print_job_options.dart';
 import '../models/printer_device.dart';
 import '../services/document_service.dart';
 import '../theme/app_theme.dart';
+import 'app_glass_popup.dart';
 import 'app_loaders.dart';
 import 'app_transitions.dart';
 import 'feature_card.dart';
@@ -189,10 +190,11 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
 
     return SafeArea(
+      top: false,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(20, 4, 20, 24 + viewInsets),
+          padding: EdgeInsets.fromLTRB(20, 6, 20, 24 + viewInsets),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,18 +207,18 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                       color: brand.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(Icons.print_rounded, color: brand, size: 24),
+                    child: const Icon(Icons.print_rounded, color: brand, size: 22),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
                           'Print Document',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 1),
                         Text(
                           'Adjust settings and pick a printer',
                           style: TextStyle(
@@ -231,17 +233,8 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
               ),
               const SizedBox(height: 14),
               // Document banner
-              Container(
+              AppGlassTile(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : Colors.black.withValues(alpha: 0.06),
-                  ),
-                ),
                 child: Row(
                   children: [
                     Container(
@@ -332,18 +325,9 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                 ),
               ),
               const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
+              AppGlassTile(
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF131B2E) : Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.08)
-                        : Colors.black.withValues(alpha: 0.07),
-                  ),
-                ),
+                borderRadius: 18,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

@@ -7,6 +7,7 @@ import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
 import '../widgets/app_action_menu.dart';
+import '../widgets/app_glass_popup.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
@@ -227,16 +228,13 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       return;
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    await showModalBottomSheet<void>(
+    await AppModal.showGlassBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      sheetAnimationStyle: AppModal.sheetAnimationStyle,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, updateSheet) => SafeArea(
+          top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,13 +260,17 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                         children: [
                           Text(
                             'Printer Queues on ${host.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 18,
+                              fontSize: 17,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
                             '${host.address} • ${host.siteLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
                               color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -279,7 +281,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 if (printers.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 28),
@@ -314,15 +316,8 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                               saved.host == host.host,
                         );
 
-                        return Container(
+                        return AppGlassTile(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF161E30) : const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                            ),
-                          ),
                           child: Row(
                             children: [
                               Container(
@@ -454,59 +449,15 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
 
   Future<void> _deleteHost(PrintHost host) async {
     final linkedPrinters = widget.controller.getPrintersForHost(host.id);
-    final colors = Theme.of(context).colorScheme;
     final confirmed = await AppModal.showSmoothDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: colors.error.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.delete_outline_rounded, color: colors.error, size: 22),
-            ),
-            const SizedBox(width: 12),
-            const Text('Remove Print Host?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-          ],
-        ),
-        content: Text(
-          linkedPrinters.isNotEmpty
-              ? 'Removing "${host.name}" will unlink ${linkedPrinters.length} saved printer(s). Proceed?'
-              : 'Remove "${host.name}" (${host.address}) from print hosts?',
-          style: TextStyle(color: colors.onSurfaceVariant),
-        ),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.error,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text('Remove', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-        ],
+      builder: (_) => AppConfirmDialog(
+        title: 'Remove Print Host?',
+        message: linkedPrinters.isNotEmpty
+            ? 'Removing "${host.name}" will unlink ${linkedPrinters.length} saved printer(s).'
+            : 'Remove "${host.name}" (${host.address}) from print hosts?',
+        confirmLabel: 'Remove',
+        isDestructive: true,
       ),
     );
 

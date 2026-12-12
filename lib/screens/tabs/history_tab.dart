@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/app_controller.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_glass_popup.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
 
@@ -75,57 +76,12 @@ class HistoryTab extends StatelessWidget {
                 onPressed: () async {
                   final confirm = await AppModal.showSmoothDialog<bool>(
                     context: context,
-                    builder: (ctx) => AlertDialog(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      title: const Text('Clear history?'),
-                      content: const Text(
-                        'Clear locally saved print events? This does not cancel active printer jobs.',
-                      ),
-                      actions: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => Navigator.pop(ctx, false),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                ),
-                                child: const Text(
-                                  'Cancel',
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: FilledButton(
-                                onPressed: () => Navigator.pop(ctx, true),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor:
-                                      Theme.of(ctx).colorScheme.error,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                ),
-                                child: const Text(
-                                  'Clear',
-                                  style: TextStyle(fontWeight: FontWeight.w800),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                    builder: (_) => const AppConfirmDialog(
+                      title: 'Clear history?',
+                      message:
+                          'Clear local print logs? Active printer jobs are unaffected.',
+                      confirmLabel: 'Clear',
+                      isDestructive: true,
                     ),
                   );
                   if (confirm == true) await controller.clearHistory();
