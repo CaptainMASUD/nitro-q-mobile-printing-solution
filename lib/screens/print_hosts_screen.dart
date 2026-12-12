@@ -4,7 +4,10 @@ import '../models/print_host.dart';
 import '../models/printer_device.dart';
 import '../services/app_controller.dart';
 import '../services/windows_connector_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
+import '../widgets/app_loaders.dart';
+import '../widgets/app_ui_kit.dart';
 
 class PrintHostsScreen extends StatefulWidget {
   const PrintHostsScreen({
@@ -626,8 +629,8 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                     if (testing)
                       const Center(
                         child: Padding(
-                          padding: EdgeInsets.all(8),
-                          child: CircularProgressIndicator(),
+                          padding: EdgeInsets.all(10),
+                          child: InlineSpinner(size: 28),
                         ),
                       )
                     else if (testResult.isNotEmpty)
@@ -835,7 +838,13 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Windows Print Hosts'),
+        toolbarHeight: 64,
+        title: const BrandedAppBarTitle(
+          icon: Icons.dns_rounded,
+          title: 'Windows Print Hosts',
+          subtitle: 'Server PCs & USB Queues',
+          gradient: [AppColors.windowsBlue, AppColors.windowsSky],
+        ),
         actions: [
           IconButton(
             tooltip: 'Pair via QR / Link',
@@ -845,11 +854,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
           IconButton(
             tooltip: 'Discover Connectors on Port 9123',
             icon: _discovering
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
+                ? RadarPulseLoader(size: 26, color: colors.primary)
                 : const Icon(Icons.radar_rounded),
             onPressed: _discovering ? null : _discoverHosts,
           ),
@@ -863,97 +868,88 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
-          Container(
+          AppSurfaceCard(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E5BB8).withAlpha(20),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF1E5BB8).withAlpha(50)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            borderRadius: 18,
+            borderColor: AppColors.windowsBlue.withValues(alpha: 0.2),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.info_outline_rounded, size: 20, color: Color(0xFF1E5BB8)),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Multi-Host & Multi-Queue Printing',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF1E5BB8),
-                      ),
-                    ),
-                  ],
+                const HeroIconBadge(
+                  icon: Icons.hub_rounded,
+                  size: 50,
+                  color: AppColors.windowsBlue,
                 ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Manage multiple Windows PCs, print servers, and local or VPN sites. '
-                  'Multiple computers can use the same connector port (9123) or custom ports because their network addresses differ. '
-                  'A single host can manage multiple printer queues (e.g. HP LaserJet Pro M12a, thermal, color).',
-                  style: TextStyle(fontSize: 12, height: 1.4),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Multi-Host & Multi-Queue',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Pair Windows PCs on your LAN or VPN to share USB and network printer queues.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'CONFIGURED HOSTS (${hosts.length})',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
-                ),
+          SectionHeader(
+            'CONFIGURED HOSTS (${hosts.length})',
+            trailing: TextButton.icon(
+              onPressed: _discovering ? null : _discoverHosts,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              TextButton.icon(
-                onPressed: _discovering ? null : _discoverHosts,
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('Scan Subnet', style: TextStyle(fontSize: 12)),
+              icon: _discovering
+                  ? const InlineSpinner(size: 14)
+                  : const Icon(Icons.refresh_rounded, size: 16),
+              label: Text(
+                _discovering ? 'Scanning...' : 'Scan Subnet',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           if (hosts.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: Column(
-                  children: [
-                    Icon(Icons.dns_outlined, size: 48, color: colors.outline),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'No Windows print hosts added yet',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Tap "Add First Host", "Pair via QR / Link", or "Scan Subnet" to connect to a Windows PC running Universal Print Host.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 20),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: _pairViaCameraQr,
-                          icon: const Icon(Icons.qr_code_scanner_rounded),
-                          label: const Text('Scan QR Code'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => _editHostDialog(),
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('Add First Host'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+            HeroEmptyState(
+              icon: Icons.desktop_windows_rounded,
+              badgeIcon: Icons.qr_code_scanner_rounded,
+              badgeColor: AppColors.brand,
+              color: AppColors.windowsBlue,
+              title: 'No Windows print hosts added yet',
+              subtitle: 'Scan the QR code from Universal Print Host on your PC, or add a host manually.',
+              action: Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _pairViaCameraQr,
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                    label: const Text('Scan QR Code'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _editHostDialog(),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add First Host'),
+                  ),
+                ],
               ),
             )
           else
@@ -1213,11 +1209,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
               child: FilledButton.icon(
                 onPressed: isBusy ? null : () => _pairHost(host),
                 icon: isBusy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
+                    ? const InlineSpinner(size: 16, color: Colors.white)
                     : const Icon(Icons.key_rounded, size: 16),
                 label: const Text('Pair PC with 8-Digit PIN / QR', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                 style: FilledButton.styleFrom(
@@ -1234,11 +1226,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                 child: OutlinedButton.icon(
                   onPressed: isBusy ? null : () => _testHostHealth(host),
                   icon: isBusy
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const InlineSpinner(size: 16)
                       : const Icon(Icons.network_check_rounded, size: 16),
                   label: const Text('Test Health', style: TextStyle(fontSize: 12)),
                   style: OutlinedButton.styleFrom(

@@ -15,7 +15,10 @@ import 'services/document_service.dart';
 import 'services/discovery_service.dart';
 import 'services/ipp_service.dart';
 import 'services/smb_service.dart';
+import 'theme/app_theme.dart';
 import 'utils/host_pairing_helper.dart';
+import 'widgets/app_loaders.dart';
+import 'widgets/app_ui_kit.dart';
 import 'widgets/feature_card.dart';
 
 void main() {
@@ -23,7 +26,7 @@ void main() {
   runApp(const UniversalPrintApp());
 }
 
-const _brand = Color(0xFF2E4CEE);
+const _brand = AppColors.brand;
 
 class UniversalPrintApp extends StatefulWidget {
   const UniversalPrintApp({super.key});
@@ -51,189 +54,16 @@ class _UniversalPrintAppState extends State<UniversalPrintApp> {
     return ValueListenableBuilder<bool>(
       valueListenable: controller.darkModeNotifier,
       builder: (context, isDark, _) {
-        final lightScheme = ColorScheme.fromSeed(
-          seedColor: _brand,
-          brightness: Brightness.light,
-          surface: const Color(0xFFF7F9FC),
-        );
-        final darkScheme = ColorScheme.fromSeed(
-          seedColor: _brand,
-          brightness: Brightness.dark,
-          surface: const Color(0xFF0B0F19),
-        );
-
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'Universal Print',
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'PlusJakartaSans',
-        colorScheme: lightScheme,
-        scaffoldBackgroundColor: const Color(0xFFF7F9FC),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFFF7F9FC),
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          centerTitle: false,
-        ),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(
-              color: Colors.black.withValues(alpha: 0.06),
-              width: 1,
-            ),
-          ),
-          color: Colors.white,
-        ),
-        dialogTheme: DialogThemeData(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-          elevation: 12,
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-        ),
-        bottomSheetTheme: const BottomSheetThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          showDragHandle: true,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFFF1F5F9),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: _brand, width: 2),
-          ),
-          labelStyle: const TextStyle(fontSize: 13),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            side: BorderSide(color: Colors.black.withValues(alpha: 0.12), width: 1.2),
-            textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-          ),
-        ),
-        navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: Colors.white,
-          elevation: 3,
-          indicatorColor: const Color(0xFFE5E9FE),
-          height: 68,
-          labelTextStyle: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _brand);
-            }
-            return const TextStyle(fontSize: 12, fontWeight: FontWeight.w500);
-          }),
-        ),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'PlusJakartaSans',
-        colorScheme: darkScheme,
-        scaffoldBackgroundColor: const Color(0xFF0B0F19),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0B0F19),
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          centerTitle: false,
-        ),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(
-              color: Colors.white.withValues(alpha: 0.08),
-              width: 1,
-            ),
-          ),
-          color: const Color(0xFF131926),
-        ),
-        dialogTheme: DialogThemeData(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-          elevation: 12,
-          backgroundColor: const Color(0xFF141B2D),
-          surfaceTintColor: Colors.transparent,
-        ),
-        bottomSheetTheme: const BottomSheetThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          backgroundColor: Color(0xFF141B2D),
-          surfaceTintColor: Colors.transparent,
-          showDragHandle: true,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFF182030),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFF5B73FF), width: 2),
-          ),
-          labelStyle: const TextStyle(fontSize: 13),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, 50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 1.2),
-            textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-          ),
-        ),
-        navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: const Color(0xFF0F1422),
-          elevation: 3,
-          indicatorColor: const Color(0xFF263359),
-          height: 68,
-          labelTextStyle: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF7E92FF));
-            }
-            return const TextStyle(fontSize: 12, fontWeight: FontWeight.w500);
-          }),
-        ),
-      ),
-        home: PrintShell(controller: controller),
-      );
-    },
-  );
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          home: PrintShell(controller: controller),
+        );
+      },
+    );
   }
 }
 
@@ -251,7 +81,33 @@ class _PrintShellState extends State<PrintShell> {
   int tab = 0;
   SelectedDocument? selected;
   bool busy = false;
+  String _busyTitle = 'Working...';
+  String _busySubtitle = 'Please wait a moment.';
   bool discovering = false;
+
+  void _setBusy(
+    bool value, {
+    String title = 'Working...',
+    String subtitle = 'Please wait a moment.',
+  }) {
+    if (!mounted) return;
+    setState(() {
+      busy = value;
+      if (value) {
+        _busyTitle = title;
+        _busySubtitle = subtitle;
+      }
+    });
+  }
+
+  bool get _hasAttentionAlert {
+    final hasHostIssue = widget.controller.hosts.any(
+      (h) => h.status == HostHealthStatus.unauthorized || h.status == HostHealthStatus.error,
+    );
+    final recentFailed = widget.controller.history.isNotEmpty &&
+        widget.controller.history.first.status == 'Failed';
+    return hasHostIssue || recentFailed;
+  }
   List<PrinterDevice> discovered = [];
   List<PrintHost> discoveredHosts = [];
   StreamSubscription<dynamic>? _deepLinkSub;
@@ -512,13 +368,17 @@ class _PrintShellState extends State<PrintShell> {
       return null;
     }
     try {
-      setState(() => busy = true);
+      _setBusy(
+        true,
+        title: 'Preparing Document...',
+        subtitle: 'Converting "${selected!.name}" into a print-ready PDF.',
+      );
       return await documents.asPdf(selected!);
     } catch (e) {
       _notice(_errorText(e));
       return null;
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) _setBusy(false);
     }
   }
 
@@ -572,7 +432,11 @@ class _PrintShellState extends State<PrintShell> {
     final bytes = await _getPdf();
     if (bytes == null || doc == null) return;
     try {
-      setState(() => busy = true);
+      _setBusy(
+        true,
+        title: 'Sending to Printer...',
+        subtitle: 'Submitting "${doc.name}" to ${device.name} over Wi-Fi IPP.',
+      );
       final result = await ipp.printPdf(device, bytes, doc.name);
       await _history(
         doc.name,
@@ -585,7 +449,7 @@ class _PrintShellState extends State<PrintShell> {
       await _history(doc.name, device.name, 'Failed', _errorText(e));
       _notice(_errorText(e));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) _setBusy(false);
     }
   }
 
@@ -594,7 +458,11 @@ class _PrintShellState extends State<PrintShell> {
     final bytes = await _getPdf();
     if (bytes == null || doc == null) return;
     try {
-      setState(() => busy = true);
+      _setBusy(
+        true,
+        title: 'Sending to Windows PC...',
+        subtitle: 'Spooling "${doc.name}" to ${device.name}.',
+      );
       final effective = await _resolveEffectivePrinter(device);
       final password = await widget.controller.getPrinterPassword(effective.id);
       final result = await smb.printPdf(effective, bytes, doc.name, password: password);
@@ -619,7 +487,7 @@ class _PrintShellState extends State<PrintShell> {
       await _history(doc.name, device.name, 'Failed', _errorText(e));
       _notice(_errorText(e));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) _setBusy(false);
     }
   }
 
@@ -632,9 +500,12 @@ class _PrintShellState extends State<PrintShell> {
   }
 
   Future<void> _printTestPage(PrinterDevice device) async {
-    _notice('Sending test page to ${device.name}...');
     try {
-      setState(() => busy = true);
+      _setBusy(
+        true,
+        title: 'Sending Test Page...',
+        subtitle: 'Generating test sheet for ${device.name}.',
+      );
       if (device.isIpp) {
         final docBytes = await smb.connector.generateTestPage(
           printerName: device.name,
@@ -674,7 +545,7 @@ class _PrintShellState extends State<PrintShell> {
       await _history('Test Page', device.name, 'Failed', _errorText(e));
       _notice('Test print failed: ${_errorText(e)}');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) _setBusy(false);
     }
   }
 
@@ -1305,14 +1176,34 @@ class _PrintShellState extends State<PrintShell> {
   @override
   Widget build(BuildContext context) {
     if (!widget.controller.loaded) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      final colors = Theme.of(context).colorScheme;
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const PrinterPulseLoader(size: 86),
+              const SizedBox(height: 18),
+              const Text(
+                'Universal Print',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.3),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Loading saved printers & hosts...',
+                style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
       );
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      appBar: AppBar(
+    return Stack(
+      children: [
+        Scaffold(
+          appBar: AppBar(
         toolbarHeight: 70,
         title: Row(
           children: [
@@ -1383,18 +1274,19 @@ class _PrintShellState extends State<PrintShell> {
                   ),
                   child: const Icon(Icons.notifications_none_rounded, size: 20),
                 ),
-                Positioned(
-                  top: 2,
-                  right: 2,
-                  child: Container(
-                    width: 7.5,
-                    height: 7.5,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF2E4CEE),
-                      shape: BoxShape.circle,
+                if (_hasAttentionAlert)
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: AppColors.warning,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1450,6 +1342,13 @@ class _PrintShellState extends State<PrintShell> {
           ),
         ],
       ),
+    ),
+        PrintingProgressOverlay(
+          visible: busy,
+          title: _busyTitle,
+          subtitle: _busySubtitle,
+        ),
+      ],
     );
   }
 
@@ -2270,6 +2169,13 @@ class _PrintShellState extends State<PrintShell> {
   void _showNotifications() {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final printers = widget.controller.printers;
+    final hosts = widget.controller.hosts;
+    final onlineHosts = hosts.where((h) => h.status == HostHealthStatus.online).length;
+    final authIssues = hosts.where((h) => h.status == HostHealthStatus.unauthorized).toList();
+    final errorHosts = hosts.where((h) => h.status == HostHealthStatus.error).toList();
+    final defaultPrinter = widget.controller.defaultPrinter;
+    final lastRecord = widget.controller.history.firstOrNull;
 
     showModalBottomSheet(
       context: context,
@@ -2277,47 +2183,108 @@ class _PrintShellState extends State<PrintShell> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F1FD),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.notifications_active_rounded, color: _brand, size: 20),
+                HeroIconBadge(
+                  icon: Icons.notifications_active_rounded,
+                  size: 46,
+                  color: _hasAttentionAlert ? AppColors.warning : _brand,
                 ),
                 const SizedBox(width: 12),
-                const Text(
-                  'Notifications & Status',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                const Expanded(
+                  child: Text(
+                    'System & Printer Status',
+                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
             _notificationTile(
-              icon: Icons.check_circle_rounded,
-              iconColor: const Color(0xFF10B981),
-              title: 'Print Services Active',
-              subtitle: 'Windows Connector, SMB, and IPP direct engines are ready.',
-              time: 'Active now',
+              icon: printers.isNotEmpty
+                  ? Icons.print_rounded
+                  : Icons.add_circle_outline_rounded,
+              iconColor: printers.isNotEmpty ? AppColors.success : _brand,
+              title: printers.isNotEmpty
+                  ? '${printers.length} Saved Printer${printers.length == 1 ? '' : 's'} Ready'
+                  : 'No Saved Printers Yet',
+              subtitle: defaultPrinter != null
+                  ? 'Default printer: ${defaultPrinter.name}'
+                  : 'Scan a PC QR code or Wi-Fi network to add your first printer.',
+              time: printers.isNotEmpty ? 'Ready' : 'Setup',
               isDark: isDark,
               colors: colors,
             ),
             const SizedBox(height: 10),
             _notificationTile(
-              icon: Icons.verified_user_rounded,
-              iconColor: const Color(0xFF6366F1),
-              title: 'Loopback IPC & TLS Guard',
-              subtitle: 'Agent vault and named pipe protected under Windows ACLs.',
-              time: 'Hardened',
+              icon: authIssues.isNotEmpty || errorHosts.isNotEmpty
+                  ? Icons.warning_amber_rounded
+                  : Icons.desktop_windows_rounded,
+              iconColor: authIssues.isNotEmpty || errorHosts.isNotEmpty
+                  ? AppColors.warning
+                  : (hosts.isNotEmpty ? AppColors.windowsBlue : colors.outline),
+              title: hosts.isEmpty
+                  ? 'No Windows Host Paired'
+                  : '${hosts.length} Paired Windows PC${hosts.length == 1 ? '' : 's'}',
+              subtitle: authIssues.isNotEmpty
+                  ? '${authIssues.first.name} needs re-pairing (token expired or revoked).'
+                  : (errorHosts.isNotEmpty
+                      ? '${errorHosts.first.name} was unreachable on last check.'
+                      : (hosts.isEmpty
+                          ? 'Pair your printer-sharing PC via QR code or 8-digit PIN.'
+                          : '$onlineHosts confirmed online • TLS fingerprint pinned.')),
+              time: authIssues.isNotEmpty
+                  ? 'Action needed'
+                  : (hosts.isEmpty ? 'Optional' : '$onlineHosts online'),
               isDark: isDark,
               colors: colors,
+            ),
+            if (lastRecord != null) ...[
+              const SizedBox(height: 10),
+              _notificationTile(
+                icon: lastRecord.status == 'Failed'
+                    ? Icons.error_outline_rounded
+                    : Icons.check_circle_rounded,
+                iconColor: lastRecord.status == 'Failed'
+                    ? AppColors.danger
+                    : AppColors.success,
+                title: 'Last Print: ${lastRecord.fileName}',
+                subtitle: '${lastRecord.destination} • ${lastRecord.status}',
+                time: _formatDate(lastRecord.date),
+                isDark: isDark,
+                colors: colors,
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _openPrintHosts();
+                    },
+                    icon: const Icon(Icons.dns_rounded, size: 18),
+                    label: const Text('Print Hosts'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _scanHostQrCode();
+                    },
+                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                    label: const Text('Scan QR'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -2377,18 +2344,7 @@ class _PrintShellState extends State<PrintShell> {
     );
   }
 
-  Widget _section(String title) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Text(
-          title,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1.3,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      );
+  Widget _section(String title) => SectionHeader(title);
 
   Widget _printers() {
     final theme = Theme.of(context);
@@ -2526,12 +2482,8 @@ class _PrintShellState extends State<PrintShell> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     discovering
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.radar_rounded, size: 20, color: _brand),
+                        ? const RadarPulseLoader(size: 32)
+                        : const Icon(Icons.radar_rounded, size: 22, color: _brand),
                     const SizedBox(width: 10),
                     Flexible(
                       child: Text(
@@ -2557,10 +2509,30 @@ class _PrintShellState extends State<PrintShell> {
 
         _section('SAVED PRINTERS (${saved.length})'),
         if (saved.isEmpty)
-          _emptyState(
-            Icons.print_disabled_outlined,
-            'No printers added yet',
-            'Connect to a Windows shared printer (e.g. HP LaserJet Pro M12a) or scan your Wi-Fi network.',
+          HeroEmptyState(
+            icon: Icons.print_rounded,
+            badgeIcon: Icons.qr_code_scanner_rounded,
+            badgeColor: AppColors.windowsBlue,
+            color: _brand,
+            title: 'No printers added yet',
+            subtitle: 'Scan your Server PC QR code or search Wi-Fi for nearby printers.',
+            action: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: _scanHostQrCode,
+                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                  label: const Text('Scan Host QR'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: discovering ? null : _scan,
+                  icon: const Icon(Icons.radar_rounded, size: 18),
+                  label: const Text('Search Wi-Fi'),
+                ),
+              ],
+            ),
           ),
         for (final p in saved) ...[
           _buildSavedPrinterCard(p, isDark, colors),
@@ -2649,24 +2621,25 @@ class _PrintShellState extends State<PrintShell> {
           const SizedBox(height: 9),
         ],
         const SizedBox(height: 16),
-        Container(
+        AppSurfaceCard(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131926) : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-            ),
-          ),
+          borderRadius: 16,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.info_outline_rounded, size: 18, color: _brand),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: _brand.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.tips_and_updates_rounded, size: 18, color: _brand),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Tip: For host-based USB printers like the HP LaserJet Pro M12a, ensure the Windows Print Connector is active on your PC (port 9123). Direct SMB raw spooling works for standard PCL/PostScript printers.',
-                  style: TextStyle(fontSize: 12, height: 1.35, color: colors.onSurfaceVariant),
+                  'USB printers shared through Windows (like HP LaserJet Pro M12a) work best when paired with Universal Print Host.',
+                  style: TextStyle(fontSize: 12, height: 1.38, color: colors.onSurfaceVariant),
                 ),
               ),
             ],
@@ -3083,38 +3056,19 @@ class _PrintShellState extends State<PrintShell> {
     );
   }
 
-  Widget _emptyState(IconData icon, String title, String subtitle) {
-    final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 30),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131926) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-        ),
-      ),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.outline.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 36, color: colors.outline),
-          ),
-          const SizedBox(height: 12),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
+  Widget _emptyState(
+    IconData icon,
+    String title,
+    String subtitle, {
+    IconData? badgeIcon,
+    Color color = _brand,
+  }) {
+    return HeroEmptyState(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      color: color,
+      badgeIcon: badgeIcon,
     );
   }
 
@@ -3138,7 +3092,7 @@ class _PrintShellState extends State<PrintShell> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Up to 100 recent print events on this device.',
+                    'Recent print jobs sent from this device.',
                     style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
                   ),
                 ],
@@ -3200,6 +3154,7 @@ class _PrintShellState extends State<PrintShell> {
             Icons.history_rounded,
             'No print jobs yet',
             'Your print attempts and their verified status will appear here.',
+            badgeIcon: Icons.print_rounded,
           ),
         for (final record in records) ...[
           Container(
@@ -3417,30 +3372,28 @@ class _PrintShellState extends State<PrintShell> {
 
         _section('PRINTING METHODS'),
         _info(
-          'Windows SMB & USB Shared Printers',
-          'Universal Print v2.0 supports direct Windows SMB spooler printing and the Universal Windows Print Connector. '
-          'For host-based printers like the HP LaserJet Pro M12a, the connector invokes the Windows HP driver to render vector PDFs and images into native raster output.',
+          'Windows Shared & USB Printers',
+          'Pairs securely with your Windows PC over HTTPS so USB-connected printers (including HP LaserJet Pro M12a) print reliably.',
         ),
         _info(
-          'Direct IPP Printing',
-          'Sends PDFs directly to network printers advertising IPP with application/pdf support over Wi-Fi.',
+          'Direct Wi-Fi (IPP)',
+          'Prints PDFs directly to Wi-Fi network printers with zero extra computer setup.',
         ),
         _info(
-          'Android Print Service',
-          'Integrates with Android system print dialogs and installed vendor print plugins.',
+          'Android System Print',
+          'Connects to built-in Android print services and vendor plugins.',
         ),
         const SizedBox(height: 18),
 
         _section('SUPPORTED DOCUMENTS'),
-        _info('PDF • JPG • PNG', 'PDFs retain their vector pages. Images are placed on A4 pages with high resolution.'),
-        _info('TXT • CSV • DOCX (basic)', 'Text-based conversion. For complex typography or Bengali shaping, export as PDF first for perfect fidelity.'),
+        _info('PDF • JPG • PNG', 'PDF files print at full vector quality. Photos scale cleanly to A4.'),
+        _info('TXT • CSV • DOCX', 'Automatically converted to PDF. For complex layouts or Bengali text, export as PDF first.'),
         const SizedBox(height: 18),
 
         _section('PRIVACY & CREDENTIALS'),
         _info(
-          'Secure Vault',
-          'All printer passwords and network credentials are encrypted and stored in secure device storage. '
-          'Zero cloud tracking, zero accounts, zero external analytics.',
+          'Encrypted On-Device Vault',
+          'Pairing tokens and printer passwords stay encrypted in your phone\'s secure keystore. Zero cloud tracking.',
         ),
         const SizedBox(height: 24),
 

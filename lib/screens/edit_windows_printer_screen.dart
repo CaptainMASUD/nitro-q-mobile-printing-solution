@@ -4,10 +4,13 @@ import '../models/printer_device.dart';
 import '../services/app_controller.dart';
 import '../services/smb_service.dart';
 import '../services/windows_connector_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
+import '../widgets/app_loaders.dart';
+import '../widgets/app_ui_kit.dart';
 
-const Color _brand = Color(0xFF2E4CEE);
-const Color _winBlue = Color(0xFF0078D4);
+const Color _brand = AppColors.brand;
+const Color _winBlue = AppColors.windowsBlue;
 
 class EditWindowsPrinterScreen extends StatefulWidget {
   const EditWindowsPrinterScreen({
@@ -354,43 +357,11 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [_winBlue, Color(0xFF2B88D8)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: _winBlue.withValues(alpha: 0.35),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.desktop_windows_rounded, color: Colors.white, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isEdit ? 'Edit Windows Printer' : 'Add Windows Printer',
-                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, letterSpacing: -0.2),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'SMB2/3 & Host Print Connector',
-                  style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ],
+        title: BrandedAppBarTitle(
+          icon: Icons.desktop_windows_rounded,
+          title: isEdit ? 'Edit Windows Printer' : 'Add Windows Printer',
+          subtitle: 'Shared PC & USB Queues',
+          gradient: const [_winBlue, AppColors.windowsSky],
         ),
       ),
       body: SafeArea(
@@ -502,7 +473,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                             ),
                             onPressed: _fetchingQueues ? null : _fetchQueues,
                             child: _fetchingQueues
-                                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                                ? const InlineSpinner(size: 20)
                                 : const Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -702,7 +673,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                       icon: _testing
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          ? const InlineSpinner(size: 18)
                           : const Icon(Icons.network_check_rounded, size: 20),
                       label: Text(
                         _testing ? 'Testing Connection...' : 'Test Connection Now',
@@ -796,7 +767,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                         elevation: 2,
                       ),
                       child: _saving
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                          ? const InlineSpinner(size: 20, color: Colors.white)
                           : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     ),
                   ),

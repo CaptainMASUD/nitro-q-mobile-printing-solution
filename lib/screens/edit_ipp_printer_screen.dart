@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import '../models/printer_device.dart';
 import '../services/app_controller.dart';
 import '../services/ipp_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_loaders.dart';
+import '../widgets/app_ui_kit.dart';
 
-const Color _brand = Color(0xFF2E4CEE);
+const Color _brand = AppColors.brand;
 
 class EditIppPrinterScreen extends StatefulWidget {
   const EditIppPrinterScreen({
@@ -127,49 +130,15 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors = Theme.of(context).colorScheme;
     final isEdit = widget.current != null;
 
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [_brand, Color(0xFF6B7BFF)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: _brand.withValues(alpha: 0.35),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.print_rounded, color: Colors.white, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isEdit ? 'Edit IPP Printer' : 'Add IPP Printer',
-                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, letterSpacing: -0.2),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Direct Network / Wi-Fi IPP (AirPrint)',
-                  style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ],
+        title: BrandedAppBarTitle(
+          icon: Icons.print_rounded,
+          title: isEdit ? 'Edit IPP Printer' : 'Add IPP Printer',
+          subtitle: 'Direct Network / Wi-Fi IPP (AirPrint)',
         ),
       ),
       body: SafeArea(
@@ -274,7 +243,7 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                       icon: _testing
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          ? const InlineSpinner(size: 18)
                           : const Icon(Icons.network_check_rounded, size: 20),
                       label: Text(
                         _testing ? 'Testing IPP Endpoint...' : 'Test Connection Now',
@@ -366,7 +335,7 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                         elevation: 2,
                       ),
                       child: _saving
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                          ? const InlineSpinner(size: 20, color: Colors.white)
                           : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     ),
                   ),

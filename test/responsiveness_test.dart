@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_print/main.dart';
 import 'package:universal_print/models/printer_device.dart';
+import 'package:universal_print/screens/print_hosts_screen.dart';
 import 'package:universal_print/services/app_controller.dart';
 import 'package:universal_print/services/app_storage.dart';
 
@@ -136,6 +137,34 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Scan QR'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Renders PrintHostsScreen empty state without overflow on 320x568 and 1.35x scale', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final storage = AppStorage(inMemory: true);
+      final controller = AppController(storage);
+      await controller.initialize();
+
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            textScaler: TextScaler.linear(1.35),
+            size: Size(320, 568),
+          ),
+          child: PrintHostsScreen(controller: controller),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Windows Print Hosts'), findsOneWidget);
+      expect(find.text('Scan QR Code'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

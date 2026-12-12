@@ -4,6 +4,9 @@ import '../models/print_host.dart';
 import '../screens/qr_scanner_screen.dart';
 import '../services/app_controller.dart';
 import '../services/windows_connector_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_loaders.dart';
+import '../widgets/app_ui_kit.dart';
 
 class HostPairingHelper {
   const HostPairingHelper._();
@@ -74,35 +77,29 @@ class HostPairingHelper {
       builder: (ctx) => PopScope(
         canPop: false,
         child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
           content: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Row(
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(strokeWidth: 3),
+                const PrinterPulseLoader(
+                  size: 76,
+                  icon: Icons.qr_code_scanner_rounded,
                 ),
-                const SizedBox(width: 18),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Connecting to Windows PC...',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Pairing securely with ${payload.host}:${payload.port}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: 18),
+                const Text(
+                  'Connecting to Windows PC...',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Pairing securely with ${payload.host}:${payload.port}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -138,8 +135,13 @@ class HostPairingHelper {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           title: const Row(
             children: [
-              Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444)),
-              SizedBox(width: 10),
+              HeroIconBadge(
+                icon: Icons.qr_code_scanner_rounded,
+                size: 54,
+                color: AppColors.danger,
+                badgeIcon: Icons.error_outline_rounded,
+              ),
+              SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'QR Pairing Failed',
@@ -648,12 +650,7 @@ class HostPairingHelper {
                             borderRadius: BorderRadius.circular(14)),
                       ),
                       icon: pairing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
+                          ? const InlineSpinner(size: 16, color: Colors.white)
                           : const Icon(Icons.lock_open_rounded, size: 18),
                       label: Text(pairing ? 'Pairing...' : 'Pair Securely'),
                     ),

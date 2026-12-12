@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/pairing_qr_payload.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui_kit.dart';
 
 class QrScanResult {
   const QrScanResult({
@@ -118,17 +120,11 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444).withValues(alpha: 0.14),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.videocam_off_rounded,
-                            size: 40,
-                            color: Color(0xFFF87171),
-                          ),
+                        const HeroIconBadge(
+                          icon: Icons.videocam_off_rounded,
+                          size: 92,
+                          color: AppColors.danger,
+                          badgeIcon: Icons.settings_rounded,
                         ),
                         const SizedBox(height: 16),
                         const Text(
