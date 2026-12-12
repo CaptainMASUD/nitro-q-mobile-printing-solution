@@ -6,6 +6,7 @@ import 'package:universal_print/models/printer_device.dart';
 import 'package:universal_print/screens/print_hosts_screen.dart';
 import 'package:universal_print/services/app_controller.dart';
 import 'package:universal_print/services/app_storage.dart';
+import 'package:universal_print/utils/host_pairing_helper.dart';
 
 void main() {
   group('Responsiveness & Layout Overflow Safety', () {
@@ -273,6 +274,53 @@ void main() {
       expect(find.text('Default'), findsOneWidget);
       expect(find.text('Check'), findsOneWidget);
       expect(find.text('Test Page'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Pair Windows PC dialog keeps Cancel on one line on compact width', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = AppController(AppStorage(inMemory: true));
+      await controller.initialize();
+
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => HostPairingHelper.showPairDialog(
+                  ctx,
+                  controller: controller,
+                  initialHost: const PrintHost(
+                    id: 'h1',
+                    name: 'Office PC',
+                    host: '192.168.0.209',
+                    port: 9123,
+                  ),
+                ),
+                child: const Text('Open Pair'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open Pair'));
+      await tester.pumpAndSettle();
+
+      final cancelFinder = find.text('Cancel');
+      expect(cancelFinder, findsOneWidget);
+      expect(find.text('Pair Securely'), findsOneWidget);
+
+      // Single-line Cancel text height stays strictly <= 28px (multi-line wrap would be >= 32px)
+      final cancelSize = tester.getSize(cancelFinder);
+      expect(cancelSize.height, lessThanOrEqualTo(28));
       expect(tester.takeException(), isNull);
     });
   });

@@ -421,6 +421,8 @@ class HostPairingHelper {
           }
 
           return AlertDialog(
+            insetPadding:
+                const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             title: Row(
@@ -466,27 +468,39 @@ class HostPairingHelper {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment<bool>(
-                        value: false,
-                        icon: Icon(Icons.pin_outlined, size: 16),
-                        label: Text('IP + PIN', style: TextStyle(fontSize: 12)),
-                      ),
-                      ButtonSegment<bool>(
-                        value: true,
-                        icon: Icon(Icons.link_rounded, size: 16),
-                        label:
-                            Text('QR / Link', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                    selected: {useLinkMode},
-                    onSelectionChanged: pairing
-                        ? null
-                        : (val) => setDlgState(() {
-                              useLinkMode = val.first;
-                              statusError = '';
-                            }),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment<bool>(
+                          value: false,
+                          icon: Icon(Icons.pin_outlined, size: 16),
+                          label: Text(
+                            'IP + PIN',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        ButtonSegment<bool>(
+                          value: true,
+                          icon: Icon(Icons.link_rounded, size: 16),
+                          label: Text(
+                            'QR / Link',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                      selected: {useLinkMode},
+                      onSelectionChanged: pairing
+                          ? null
+                          : (val) => setDlgState(() {
+                                useLinkMode = val.first;
+                                statusError = '';
+                              }),
+                    ),
                   ),
                   const SizedBox(height: 14),
                   if (!useLinkMode) ...[
@@ -494,25 +508,27 @@ class HostPairingHelper {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          flex: 3,
+                          flex: 7,
                           child: TextField(
                             controller: hostCtrl,
                             enabled: !pairing,
                             decoration: const InputDecoration(
+                              isDense: true,
                               labelText: 'PC IP Address',
                               hintText: '192.168.1.50',
-                              prefixIcon: Icon(Icons.lan_outlined),
+                              prefixIcon: Icon(Icons.lan_outlined, size: 19),
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          flex: 2,
+                          flex: 3,
                           child: TextField(
                             controller: portCtrl,
                             enabled: !pairing,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
+                              isDense: true,
                               labelText: 'Port',
                               hintText: '9123',
                             ),
@@ -541,7 +557,7 @@ class HostPairingHelper {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Find your PC IP and 8-digit PIN on the Dashboard or Device Pairing tab in Universal Print Host on Windows.',
+                      'Enter the IP and 8-digit PIN shown in Universal Print Host on Windows.',
                       style: TextStyle(
                         fontSize: 11,
                         color: colors.onSurfaceVariant,
@@ -627,31 +643,50 @@ class HostPairingHelper {
               Row(
                 children: [
                   Expanded(
+                    flex: 2,
                     child: OutlinedButton(
                       onPressed:
                           pairing ? null : () => Navigator.pop(dlgCtx),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 46),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14)),
                       ),
-                      child: const Text('Cancel'),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Cancel',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    flex: 2,
+                    flex: 3,
                     child: FilledButton.icon(
                       onPressed: pairing ? null : submit,
                       style: FilledButton.styleFrom(
                         minimumSize: const Size(0, 46),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14)),
                       ),
                       icon: pairing
                           ? const InlineSpinner(size: 16, color: Colors.white)
                           : const Icon(Icons.lock_open_rounded, size: 18),
-                      label: Text(pairing ? 'Pairing...' : 'Pair Securely'),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          pairing ? 'Pairing...' : 'Pair Securely',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -699,6 +734,7 @@ class HostPairingHelper {
     final confirmed = await AppModal.showSmoothDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Row(
           children: [
@@ -743,27 +779,46 @@ class HostPairingHelper {
           Row(
             children: [
               Expanded(
+                flex: 2,
                 child: OutlinedButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('Cancel'),
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Cancel',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                flex: 2,
+                flex: 3,
                 child: FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('Trust & Pair'),
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Trust & Pair',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 ),
               ),
             ],
