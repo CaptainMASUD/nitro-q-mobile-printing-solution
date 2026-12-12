@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_print/main.dart';
 import 'package:universal_print/models/printer_device.dart';
+import 'package:universal_print/screens/print_hosts_screen.dart';
 import 'package:universal_print/services/app_controller.dart';
 import 'package:universal_print/services/app_storage.dart';
+import 'package:universal_print/utils/host_pairing_helper.dart';
 import 'package:universal_print/widgets/feature_card.dart';
 
 void main() {
@@ -288,5 +290,60 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.text('Printers & devices'), findsOneWidget);
+  });
+
+  testWidgets('QR scanner entry points appear in Printers tab, PrintHostsScreen, and Pair Dialog', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final storage = AppStorage(inMemory: true);
+    final controller = AppController(storage);
+    await controller.initialize();
+
+    await tester.pumpWidget(MaterialApp(
+      home: PrintShell(controller: controller),
+    ));
+    await tester.pumpAndSettle();
+
+    // Home keeps exact reference design without Scan QR in AppBar
+    expect(find.text('Scan QR'), findsNothing);
+
+    // Printers tab exposes one-tap Scan QR header action
+    await tester.tap(find.byType(NavigationDestination).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan QR'), findsOneWidget);
+
+    // PrintHostsScreen empty state exposes camera Scan QR Code CTA and AppBar action
+    await tester.pumpWidget(MaterialApp(
+      home: PrintHostsScreen(controller: controller),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan QR Code'), findsOneWidget);
+    expect(find.byTooltip('Pair via QR / Link'), findsOneWidget);
+
+    // Pair Host dialog QR / Link tab exposes Open Camera to Scan QR button
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => HostPairingHelper.showPairDialog(
+              context,
+              controller: controller,
+            ),
+            child: const Text('Open Pair Dialog'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open Pair Dialog'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('QR / Link'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Camera to Scan QR'), findsOneWidget);
   });
 }

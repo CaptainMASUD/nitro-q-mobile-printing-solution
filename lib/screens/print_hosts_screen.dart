@@ -10,9 +10,11 @@ class PrintHostsScreen extends StatefulWidget {
   const PrintHostsScreen({
     super.key,
     required this.controller,
+    this.initialBrowseHost,
   });
 
   final AppController controller;
+  final PrintHost? initialBrowseHost;
 
   @override
   State<PrintHostsScreen> createState() => _PrintHostsScreenState();
@@ -28,6 +30,13 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChange);
+    if (widget.initialBrowseHost != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _browseHostQueues(widget.initialBrowseHost!);
+        }
+      });
+    }
   }
 
   @override
@@ -100,16 +109,19 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
     }
   }
 
-  Future<void> _pairViaLinkDialog() async {
-    final paired = await HostPairingHelper.showPairDialog(
+  Future<void> _pairViaCameraQr() async {
+    final paired = await HostPairingHelper.scanAndPairWithCamera(
       context,
       controller: widget.controller,
-      initialLink: '',
       connector: _connector,
     );
     if (paired == null || !mounted) return;
     _notify('Paired securely with ${paired.name}!');
     await _browseHostQueues(paired);
+  }
+
+  Future<void> _pairViaLinkDialog() async {
+    await _pairViaCameraQr();
   }
 
   Future<void> _testHostHealth(PrintHost host) async {
@@ -923,10 +935,22 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                       style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
                     ),
                     const SizedBox(height: 20),
-                    FilledButton.icon(
-                      onPressed: () => _editHostDialog(),
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('Add First Host'),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _pairViaCameraQr,
+                          icon: const Icon(Icons.qr_code_scanner_rounded),
+                          label: const Text('Scan QR Code'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _editHostDialog(),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Add First Host'),
+                        ),
+                      ],
                     ),
                   ],
                 ),

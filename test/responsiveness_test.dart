@@ -108,5 +108,35 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.textContaining('Choose Document'), findsOneWidget);
     });
+
+    testWidgets('Renders Printers tab with Scan QR button without overflow on 320x568 and 1.35x scale', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final storage = AppStorage(inMemory: true);
+      final controller = AppController(storage);
+      await controller.initialize();
+
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            textScaler: TextScaler.linear(1.35),
+            size: Size(320, 568),
+          ),
+          child: PrintShell(controller: controller),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(NavigationDestination).at(1));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Scan QR'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

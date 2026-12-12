@@ -185,6 +185,16 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
     }
   }
 
+  Future<void> _scanAndPairWithCamera() async {
+    final paired = await HostPairingHelper.scanAndPairWithCamera(
+      context,
+      controller: widget.controller,
+      connector: _smb.connector,
+    );
+    if (paired == null || !mounted) return;
+    _applyPairedHost(paired);
+  }
+
   Future<void> _pairWindowsPc({String? reasonMessage}) async {
     if (reasonMessage != null) {
       _showSnack(reasonMessage);
@@ -204,7 +214,10 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
       connector: _smb.connector,
     );
     if (paired == null || !mounted) return;
+    _applyPairedHost(paired);
+  }
 
+  void _applyPairedHost(PrintHost paired) {
     setState(() {
       _selectedHostId = paired.id;
       _hostCtrl.text = paired.host;
@@ -628,24 +641,51 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                               ),
                             ),
                             const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: () => _pairWindowsPc(),
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 44),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14)),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: _scanAndPairWithCamera,
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 44),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                                    label: const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        'Scan QR',
+                                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                                icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                                label: Text(
-                                  _tokenCtrl.text.trim().isEmpty
-                                      ? 'Pair PC with 8-Digit PIN / QR Link'
-                                      : 'Re-Pair PC or Update Certificate',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700, fontSize: 12.5),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _pairWindowsPc(),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 44),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    icon: const Icon(Icons.pin_outlined, size: 18),
+                                    label: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        _tokenCtrl.text.trim().isEmpty
+                                            ? 'Pair PIN / Link'
+                                            : 'Re-Pair PC',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700, fontSize: 12.5),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           ],
                         ],

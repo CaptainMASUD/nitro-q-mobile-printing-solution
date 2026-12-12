@@ -66,6 +66,8 @@ void main() {
     expect(find.text('Printer share name / queue'), findsOneWidget);
     expect(find.text('Detect'), findsOneWidget);
     expect(find.text('Windows Print Connector'), findsOneWidget);
+    expect(find.text('Scan QR'), findsOneWidget);
+    expect(find.text('Pair PIN / Link'), findsOneWidget);
     expect(find.text('Test Connection Now'), findsOneWidget);
     expect(find.text('Save Printer'), findsOneWidget);
 

@@ -353,13 +353,29 @@ class _PrintShellState extends State<PrintShell> {
   }
 
 
-  void _openPrintHosts() {
+  void _openPrintHosts({PrintHost? initialBrowseHost}) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => PrintHostsScreen(controller: widget.controller),
+        builder: (_) => PrintHostsScreen(
+          controller: widget.controller,
+          initialBrowseHost: initialBrowseHost,
+        ),
       ),
     );
+  }
+
+  Future<void> _scanHostQrCode() async {
+    final paired = await HostPairingHelper.scanAndPairWithCamera(
+      context,
+      controller: widget.controller,
+      connector: smb.connector,
+    );
+    if (paired == null || !mounted) return;
+    _notice(
+      'Connected to ${paired.name}! Found ${paired.discoveredPrinters.length} printer queue(s).',
+    );
+    _openPrintHosts(initialBrowseHost: paired);
   }
 
   Future<PrinterDevice> _resolveEffectivePrinter(PrinterDevice device) async {
@@ -2392,11 +2408,15 @@ class _PrintShellState extends State<PrintShell> {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        'Printers & devices',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5,
+                      Flexible(
+                        child: Text(
+                          'Printers & devices',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.5,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -2424,6 +2444,20 @@ class _PrintShellState extends State<PrintShell> {
                     style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonalIcon(
+              onPressed: _scanHostQrCode,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 42),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+              label: const Text(
+                'Scan QR',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
               ),
             ),
           ],

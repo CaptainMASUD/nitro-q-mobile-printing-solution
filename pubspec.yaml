@@ -19,6 +19,7 @@ dependencies:
   xml: ^6.5.0
   crypto: ^3.0.6
   flutter_secure_storage: ^10.3.4
+  mobile_scanner: ^7.5.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
