@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_print/main.dart';
+import 'package:universal_print/models/print_host.dart';
 import 'package:universal_print/models/printer_device.dart';
 import 'package:universal_print/screens/print_hosts_screen.dart';
 import 'package:universal_print/services/app_controller.dart';
@@ -165,6 +166,113 @@ void main() {
 
       expect(find.text('Windows Print Hosts'), findsOneWidget);
       expect(find.text('Scan QR Code'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Renders populated PrintHostsScreen card without overflow on 320x568 and 1.35x scale', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = AppController(AppStorage(inMemory: true));
+      await controller.initialize();
+      await controller.saveHost(
+        const PrintHost(
+          id: 'h_win',
+          name: 'Windows PC (Main Office Print Server)',
+          host: '192.168.15.12',
+          port: 9123,
+          siteLabel: 'Local Network',
+          status: HostHealthStatus.online,
+          latencyMs: 160,
+          osInfo: 'Microsoft Windows NT 10.0.26100.0',
+        ),
+        authToken: 'UPD-TEST-TOKEN',
+      );
+      await controller.savePrinter(PrinterDevice(
+        id: 'p_hp',
+        name: 'HP LaserJet Pro M12a',
+        host: '192.168.15.12',
+        port: 9123,
+        type: PrinterType.windowsConnector,
+        shareName: 'HP LaserJet Pro M12a',
+        useConnector: true,
+        hostId: 'h_win',
+      ));
+
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            textScaler: TextScaler.linear(1.35),
+            size: Size(320, 568),
+          ),
+          child: PrintHostsScreen(controller: controller),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Windows Print Hosts'), findsOneWidget);
+      expect(find.text('Online • 160ms'), findsOneWidget);
+      expect(find.text('• Windows 11'), findsOneWidget);
+      expect(find.text('0 detected'), findsNothing);
+      expect(find.text('Check Status'), findsOneWidget);
+      expect(find.text('View Printers'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Renders populated Printers tab card without overflow on 320x568 and 1.35x scale', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final controller = AppController(AppStorage(inMemory: true));
+      await controller.initialize();
+      await controller.saveHost(const PrintHost(
+        id: 'h_win',
+        name: 'Windows PC',
+        host: '192.168.15.12',
+        port: 9123,
+      ));
+      await controller.savePrinter(PrinterDevice(
+        id: 'p_hp',
+        name: 'HP LaserJet Pro M12a',
+        host: '192.168.15.12',
+        port: 9123,
+        type: PrinterType.windowsConnector,
+        shareName: 'HP LaserJet Pro M12a',
+        useConnector: true,
+        hostId: 'h_win',
+      ));
+      await controller.setDefaultPrinter('p_hp');
+
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            textScaler: TextScaler.linear(1.35),
+            size: Size(320, 568),
+          ),
+          child: PrintShell(controller: controller),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(NavigationDestination).at(1));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Your PC and Wi-Fi printers'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -250));
+      await tester.pumpAndSettle();
+
+      expect(find.text('HP LaserJet Pro M12a'), findsOneWidget);
+      expect(find.text('Default'), findsOneWidget);
+      expect(find.text('Check'), findsOneWidget);
+      expect(find.text('Test Page'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

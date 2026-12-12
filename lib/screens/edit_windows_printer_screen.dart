@@ -360,7 +360,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
         title: BrandedAppBarTitle(
           icon: Icons.desktop_windows_rounded,
           title: isEdit ? 'Edit Windows Printer' : 'Add Windows Printer',
-          subtitle: 'Shared PC & USB Queues',
+          subtitle: 'PC Shared Printer',
           gradient: const [_winBlue, AppColors.windowsSky],
         ),
       ),
@@ -579,7 +579,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                             subtitle: const Padding(
                               padding: EdgeInsets.only(top: 4),
                               child: Text(
-                                'Required for HP LaserJet Pro M12a and host USB printers. Renders jobs via the native Windows HP printer driver.',
+                                'Recommended for USB printers connected to your PC.',
                                 style: TextStyle(fontSize: 12, height: 1.35),
                               ),
                             ),

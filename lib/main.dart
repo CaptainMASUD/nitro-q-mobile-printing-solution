@@ -2396,7 +2396,7 @@ class _PrintShellState extends State<PrintShell> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Windows SMB shared, USB queues & IPP Wi-Fi',
+                    'Your PC and Wi-Fi printers',
                     style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
                   ),
                 ],
@@ -2426,9 +2426,9 @@ class _PrintShellState extends State<PrintShell> {
             Expanded(
               child: _buildActionCard(
                 icon: Icons.desktop_windows_rounded,
-                iconGradient: const [Color(0xFF0078D4), Color(0xFF2B88D8)],
+                iconGradient: const [AppColors.windowsBlue, AppColors.windowsSky],
                 title: 'Add Windows',
-                subtitle: 'SMB & USB',
+                subtitle: 'PC printer',
                 onTap: () => _editWindowsPrinter(),
                 isDark: isDark,
                 colors: colors,
@@ -2438,9 +2438,9 @@ class _PrintShellState extends State<PrintShell> {
             Expanded(
               child: _buildActionCard(
                 icon: Icons.dns_rounded,
-                iconGradient: const [Color(0xFF6366F1), Color(0xFF818CF8)],
+                iconGradient: const [AppColors.indigoAccent, Color(0xFF818CF8)],
                 title: widget.controller.hosts.isEmpty ? 'Print Hosts' : 'Hosts (${widget.controller.hosts.length})',
-                subtitle: 'Windows PCs',
+                subtitle: 'Saved PCs',
                 onTap: _openPrintHosts,
                 isDark: isDark,
                 colors: colors,
@@ -2449,10 +2449,10 @@ class _PrintShellState extends State<PrintShell> {
             const SizedBox(width: 10),
             Expanded(
               child: _buildActionCard(
-                icon: Icons.print_outlined,
-                iconGradient: const [_brand, Color(0xFF5B73FF)],
+                icon: Icons.wifi_rounded,
+                iconGradient: const [_brand, AppColors.brandSky],
                 title: 'Add IPP',
-                subtitle: 'Direct Wi-Fi',
+                subtitle: 'Wi-Fi printer',
                 onTap: () => _editPrinter(),
                 isDark: isDark,
                 colors: colors,
@@ -2462,40 +2462,79 @@ class _PrintShellState extends State<PrintShell> {
         ),
         const SizedBox(height: 12),
 
-        // Scan local network action bar
+        // Unified network scan bar
         Material(
           color: Colors.transparent,
           child: Ink(
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(16),
+              color: isDark ? AppColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+                color: discovering
+                    ? _brand.withValues(alpha: 0.35)
+                    : AppColors.cardBorder(isDark),
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.cardShadow(isDark),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
             child: InkWell(
               onTap: discovering ? null : _scan,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     discovering
-                        ? const RadarPulseLoader(size: 32)
-                        : const Icon(Icons.radar_rounded, size: 22, color: _brand),
-                    const SizedBox(width: 10),
-                    Flexible(
+                        ? const RadarPulseLoader(size: 34)
+                        : Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: _brand.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.radar_rounded, size: 19, color: _brand),
+                          ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            discovering ? 'Searching your Wi-Fi...' : 'Find nearby printers',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                          ),
+                          Text(
+                            discovering
+                                ? 'Looking for Windows PCs & Wi-Fi printers'
+                                : 'Scan local network automatically',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: _brand.withValues(alpha: isDark ? 0.22 : 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                       child: Text(
-                        discovering
-                            ? 'Searching Wi-Fi & Windows PCs...'
-                            : 'Scan local network for PCs & IPP printers',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: isDark ? Colors.white : const Color(0xFF1E293B),
+                        discovering ? 'Live' : 'Scan',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: _brand,
                         ),
                       ),
                     ),
@@ -2505,7 +2544,7 @@ class _PrintShellState extends State<PrintShell> {
             ),
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 22),
 
         _section('SAVED PRINTERS (${saved.length})'),
         if (saved.isEmpty)
@@ -2515,7 +2554,7 @@ class _PrintShellState extends State<PrintShell> {
             badgeColor: AppColors.windowsBlue,
             color: _brand,
             title: 'No printers added yet',
-            subtitle: 'Scan your Server PC QR code or search Wi-Fi for nearby printers.',
+            subtitle: 'Scan your PC QR code or search Wi-Fi to add a printer.',
             action: Wrap(
               spacing: 10,
               runSpacing: 10,
@@ -2524,12 +2563,12 @@ class _PrintShellState extends State<PrintShell> {
                 FilledButton.icon(
                   onPressed: _scanHostQrCode,
                   icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                  label: const Text('Scan Host QR'),
+                  label: const Text('Scan PC QR'),
                 ),
                 OutlinedButton.icon(
                   onPressed: discovering ? null : _scan,
                   icon: const Icon(Icons.radar_rounded, size: 18),
-                  label: const Text('Search Wi-Fi'),
+                  label: const Text('Find Nearby'),
                 ),
               ],
             ),
@@ -2539,13 +2578,13 @@ class _PrintShellState extends State<PrintShell> {
           const SizedBox(height: 12),
         ],
         if (discoveredHosts.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _section('DISCOVERED WINDOWS PCs (${discoveredHosts.length})'),
+          const SizedBox(height: 8),
+          _section('NEARBY WINDOWS PCs (${discoveredHosts.length})'),
           for (final h in discoveredHosts) ...[
             FeatureCard(
               icon: Icons.desktop_windows_rounded,
               title: h.name,
-              subtitle: '${h.host}:${h.port} • tap to pair with 8-digit PIN',
+              subtitle: '${h.host} • Tap to pair',
               onTap: () async {
                 final paired = await HostPairingHelper.showPairDialog(
                   context,
@@ -2554,97 +2593,29 @@ class _PrintShellState extends State<PrintShell> {
                   connector: smb.connector,
                 );
                 if (paired != null && mounted) {
-                  _notice('Paired with ${paired.name}! Tap Hosts to add printers.');
-                  _openPrintHosts();
+                  _notice('Paired with ${paired.name}! Select a printer to add.');
+                  _openPrintHosts(initialBrowseHost: paired);
                 }
               },
-              tint: const Color(0xFF0078D4),
+              tint: AppColors.windowsBlue,
             ),
             const SizedBox(height: 9),
           ],
         ],
-        const SizedBox(height: 12),
-
-        _section('DISCOVERED ON WI-FI'),
-        if (discovered.isEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF131926) : Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-              ),
+        if (discovered.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _section('FOUND ON WI-FI (${discovered.length})'),
+          for (final printer in discovered) ...[
+            FeatureCard(
+              icon: Icons.wifi_rounded,
+              title: printer.name,
+              subtitle: '${printer.host} • Tap to save',
+              onTap: () => _editPrinter(current: printer.copyWith(id: DateTime.now().microsecondsSinceEpoch.toString())),
+              tint: AppColors.success,
             ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: _brand.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.radar_rounded, color: _brand, size: 22),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'No Wi-Fi printers discovered',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Tap scan to discover mDNS/IPP network printers.',
-                        style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: discovering ? null : _scan,
-                  child: const Text('Scan', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ],
-            ),
-          ),
-        for (final printer in discovered) ...[
-          FeatureCard(
-            icon: Icons.wifi_rounded,
-            title: printer.name,
-            subtitle: '${printer.host}:${printer.port} • tap to configure',
-            onTap: () => _editPrinter(current: printer.copyWith(id: DateTime.now().microsecondsSinceEpoch.toString())),
-            tint: const Color(0xFF10B981),
-          ),
-          const SizedBox(height: 9),
+            const SizedBox(height: 9),
+          ],
         ],
-        const SizedBox(height: 16),
-        AppSurfaceCard(
-          padding: const EdgeInsets.all(14),
-          borderRadius: 16,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _brand.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.tips_and_updates_rounded, size: 18, color: _brand),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'USB printers shared through Windows (like HP LaserJet Pro M12a) work best when paired with Universal Print Host.',
-                  style: TextStyle(fontSize: 12, height: 1.38, color: colors.onSurfaceVariant),
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -2730,19 +2701,24 @@ class _PrintShellState extends State<PrintShell> {
 
   Widget _buildSavedPrinterCard(PrinterDevice p, bool isDark, ColorScheme colors) {
     final isDefault = p.id == widget.controller.defaultPrinterId;
+    final linkedHost = p.hostId != null ? widget.controller.getHost(p.hostId!) : null;
+    final sourceLabel = p.isIpp
+        ? 'Wi-Fi • ${p.host}'
+        : (linkedHost != null ? '${linkedHost.name} • ${p.host}' : 'Windows PC • ${p.host}');
+
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131926) : Colors.white,
+        color: AppColors.cardFill(isDark),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: isDefault
-              ? const Color(0xFF10B981).withValues(alpha: 0.4)
-              : (isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+              ? AppColors.success.withValues(alpha: 0.45)
+              : AppColors.cardBorder(isDark),
           width: isDefault ? 1.4 : 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
+            color: AppColors.cardShadow(isDark),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -2751,7 +2727,6 @@ class _PrintShellState extends State<PrintShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header row with tap to edit
           Material(
             color: Colors.transparent,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
@@ -2765,27 +2740,25 @@ class _PrintShellState extends State<PrintShell> {
                 }
               },
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 10, 12),
+                padding: const EdgeInsets.fromLTRB(16, 16, 10, 14),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Squircle icon with gradient
                     Container(
-                      width: 46,
-                      height: 46,
+                      width: 52,
+                      height: 52,
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: p.isIpp
-                              ? [_brand, const Color(0xFF5B73FF)]
-                              : [const Color(0xFF0078D4), const Color(0xFF2B88D8)],
+                              ? [_brand, AppColors.brandSky]
+                              : [AppColors.windowsBlue, AppColors.windowsSky],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(15),
                         boxShadow: [
                           BoxShadow(
-                            color: (p.isIpp ? _brand : const Color(0xFF0078D4)).withValues(alpha: 0.3),
-                            blurRadius: 8,
+                            color: (p.isIpp ? _brand : AppColors.windowsBlue).withValues(alpha: 0.28),
+                            blurRadius: 10,
                             offset: const Offset(0, 3),
                           ),
                         ],
@@ -2793,24 +2766,27 @@ class _PrintShellState extends State<PrintShell> {
                       child: Icon(
                         p.isIpp ? Icons.print_rounded : Icons.desktop_windows_rounded,
                         color: Colors.white,
-                        size: 22,
+                        size: 25,
                       ),
                     ),
                     const SizedBox(width: 14),
-                    // Printer Name & status badges
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             p.name,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, letterSpacing: -0.2),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                              letterSpacing: -0.2,
+                            ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 5),
                           Wrap(
-                            spacing: 6,
+                            spacing: 8,
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
@@ -2818,45 +2794,26 @@ class _PrintShellState extends State<PrintShell> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF10B981).withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                                      width: 0.8,
+                                    color: AppColors.success.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text(
+                                    'Default',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.success,
                                     ),
                                   ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.check_circle_rounded, size: 11, color: Color(0xFF10B981)),
-                                      SizedBox(width: 3),
-                                      Text(
-                                        'DEFAULT',
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 0.5,
-                                          color: Color(0xFF10B981),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
                                 ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: isDark ? const Color(0xFF1A2234) : const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  p.isIpp
-                                      ? 'IPP Network'
-                                      : (p.useConnector ? 'Connector (${p.connectorPort})' : 'SMB Spooler'),
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: colors.onSurfaceVariant,
-                                  ),
+                              Text(
+                                sourceLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ],
@@ -2870,7 +2827,7 @@ class _PrintShellState extends State<PrintShell> {
                       visualDensity: VisualDensity.compact,
                       icon: Icon(
                         p.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-                        color: p.isFavorite ? const Color(0xFFF59E0B) : colors.outline,
+                        color: p.isFavorite ? AppColors.warning : colors.outline,
                         size: 22,
                       ),
                     ),
@@ -2914,7 +2871,7 @@ class _PrintShellState extends State<PrintShell> {
                             children: [
                               Icon(Icons.edit_outlined, size: 18),
                               SizedBox(width: 10),
-                              Text('Edit connection'),
+                              Text('Edit printer'),
                             ],
                           ),
                         ),
@@ -2946,58 +2903,12 @@ class _PrintShellState extends State<PrintShell> {
             ),
           ),
 
-          // Network Address line
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF161E2E) : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFE2E8F0),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    p.isIpp ? Icons.wifi_tethering_rounded : Icons.lan_outlined,
-                    size: 14,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      p.isIpp
-                          ? '${p.host}:${p.port}${p.path}'
-                          : (p.hostId != null && widget.controller.getHost(p.hostId!) != null
-                              ? '${widget.controller.getHost(p.hostId!)!.name} • \\\\${p.host}\\${p.shareName}'
-                              : '\\\\${p.host}\\${p.shareName}'),
-                      style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        color: colors.onSurfaceVariant,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Divider
           Divider(
             height: 1,
             thickness: 1,
             color: isDark ? Colors.white.withValues(alpha: 0.06) : const Color(0xFFF1F5F9),
           ),
 
-          // Action Buttons
           Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -3027,7 +2938,10 @@ class _PrintShellState extends State<PrintShell> {
                       child: FilledButton.tonalIcon(
                         onPressed: () => _checkPrinter(p),
                         icon: const Icon(Icons.network_check_rounded, size: 16),
-                        label: const Text('Test connection', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Check', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        ),
                         style: FilledButton.styleFrom(
                           minimumSize: const Size.fromHeight(40),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -3038,8 +2952,11 @@ class _PrintShellState extends State<PrintShell> {
                     Expanded(
                       child: FilledButton.tonalIcon(
                         onPressed: () => _printTestPage(p),
-                        icon: const Icon(Icons.text_snippet_outlined, size: 16),
-                        label: const Text('Test page', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        icon: const Icon(Icons.print_outlined, size: 16),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Test Page', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        ),
                         style: FilledButton.styleFrom(
                           minimumSize: const Size.fromHeight(40),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -3153,7 +3070,7 @@ class _PrintShellState extends State<PrintShell> {
           _emptyState(
             Icons.history_rounded,
             'No print jobs yet',
-            'Your print attempts and their verified status will appear here.',
+            'Printed documents and job results appear here.',
             badgeIcon: Icons.print_rounded,
           ),
         for (final record in records) ...[
@@ -3359,8 +3276,8 @@ class _PrintShellState extends State<PrintShell> {
             title: const Text('Windows Print Hosts', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
             subtitle: Text(
               widget.controller.hosts.isEmpty
-                  ? 'Configure Windows PCs, auth tokens, ports (9123), and site labels'
-                  : '${widget.controller.hosts.length} Windows host(s) configured',
+                  ? 'Add or pair Windows PCs on Wi-Fi'
+                  : '${widget.controller.hosts.length} connected PC${widget.controller.hosts.length == 1 ? '' : 's'}',
               style: const TextStyle(fontSize: 12),
             ),
             trailing: const Icon(Icons.chevron_right_rounded),

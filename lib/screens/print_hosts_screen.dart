@@ -839,10 +839,11 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
+        titleSpacing: 0,
         title: const BrandedAppBarTitle(
           icon: Icons.dns_rounded,
           title: 'Windows Print Hosts',
-          subtitle: 'Server PCs & USB Queues',
+          subtitle: 'Connected PCs',
           gradient: [AppColors.windowsBlue, AppColors.windowsSky],
         ),
         actions: [
@@ -852,13 +853,6 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
             onPressed: _pairViaLinkDialog,
           ),
           IconButton(
-            tooltip: 'Discover Connectors on Port 9123',
-            icon: _discovering
-                ? RadarPulseLoader(size: 26, color: colors.primary)
-                : const Icon(Icons.radar_rounded),
-            onPressed: _discovering ? null : _discoverHosts,
-          ),
-          IconButton(
             tooltip: 'Add Print Host',
             icon: const Icon(Icons.add_rounded),
             onPressed: () => _editHostDialog(),
@@ -866,61 +860,22 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
         children: [
-          AppSurfaceCard(
-            padding: const EdgeInsets.all(14),
-            borderRadius: 18,
-            borderColor: AppColors.windowsBlue.withValues(alpha: 0.2),
-            child: Row(
-              children: [
-                const HeroIconBadge(
-                  icon: Icons.hub_rounded,
-                  size: 50,
-                  color: AppColors.windowsBlue,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Multi-Host & Multi-Queue',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Pair Windows PCs on your LAN or VPN to share USB and network printer queues.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.35,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
           SectionHeader(
-            'CONFIGURED HOSTS (${hosts.length})',
+            'CONNECTED PCs (${hosts.length})',
             trailing: TextButton.icon(
               onPressed: _discovering ? null : _discoverHosts,
               style: TextButton.styleFrom(
                 minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               icon: _discovering
                   ? const InlineSpinner(size: 14)
-                  : const Icon(Icons.refresh_rounded, size: 16),
+                  : const Icon(Icons.radar_rounded, size: 16),
               label: Text(
-                _discovering ? 'Scanning...' : 'Scan Subnet',
+                _discovering ? 'Scanning...' : 'Find PCs',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
@@ -959,65 +914,62 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
     );
   }
 
+  static String? _friendlyOsLabel(String? rawOs) {
+    if (rawOs == null) return null;
+    final trimmed = rawOs.trim();
+    if (trimmed.isEmpty) return null;
+    final ntMatch = RegExp(r'Windows NT 10\.0\.(\d+)').firstMatch(trimmed);
+    if (ntMatch != null) {
+      final build = int.tryParse(ntMatch.group(1) ?? '') ?? 0;
+      return build >= 22000 ? 'Windows 11' : 'Windows 10';
+    }
+    if (trimmed.contains('Windows')) return 'Windows PC';
+    return trimmed;
+  }
+
   Widget _buildHostCard(PrintHost host, ColorScheme colors, ThemeData theme) {
     final isBusy = _busyHosts[host.id] == true;
     final linkedPrinters = widget.controller.getPrintersForHost(host.id);
+    final friendlyOs = _friendlyOsLabel(host.osInfo);
 
-    final (statusColor, statusIcon, statusLabel) = switch (host.status) {
+    final (statusColor, statusLabel) = switch (host.status) {
       HostHealthStatus.online => (
-          const Color(0xFF137333),
-          Icons.check_circle_rounded,
-          'Online (${host.latencyMs ?? 0}ms)'
+          AppColors.successDeep,
+          'Online • ${host.latencyMs ?? 0}ms'
         ),
       HostHealthStatus.unauthorized => (
           const Color(0xFFB06000),
-          Icons.vpn_key_rounded,
-          'Auth Required'
+          'Needs Pairing'
         ),
       HostHealthStatus.error => (
           colors.error,
-          Icons.error_outline_rounded,
-          'Connection Error'
+          'Offline'
         ),
       _ => (
           colors.outline,
-          Icons.help_outline_rounded,
-          'Unchecked'
+          'Not Checked'
         ),
     };
 
     final isDark = theme.brightness == Brightness.dark;
-    return Container(
+    return AppSurfaceCard(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131926) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: host.status == HostHealthStatus.online
-              ? const Color(0xFF10B981).withValues(alpha: 0.3)
-              : (isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06)),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.all(16),
+      borderColor: host.status == HostHealthStatus.online
+          ? AppColors.success.withValues(alpha: 0.35)
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      statusColor.withValues(alpha: 0.2),
+                      statusColor.withValues(alpha: 0.18),
                       statusColor.withValues(alpha: 0.08),
                     ],
                     begin: Alignment.topLeft,
@@ -1026,48 +978,28 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: statusColor.withValues(alpha: 0.25)),
                 ),
-                child: Icon(Icons.dns_rounded, color: statusColor, size: 22),
+                child: Icon(Icons.desktop_windows_rounded, color: statusColor, size: 24),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            host.name,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0078D4).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            host.siteLabel,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF0078D4),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
                     Text(
-                      '${host.secure ? 'https' : 'http'}://${host.address}',
+                      host.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${host.host} • ${host.siteLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 12,
                         color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
@@ -1120,25 +1052,33 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    statusLabel,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: statusColor),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Text(
-                statusLabel,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: statusColor),
-              ),
-              if (host.osInfo != null) ...[
-                const SizedBox(width: 8),
+              if (friendlyOs != null)
                 Text(
-                  '• ${host.osInfo}',
+                  '• $friendlyOs',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
                 ),
-              ],
             ],
           ),
           if (_hostStatusOverride[host.id] != null &&
@@ -1150,11 +1090,10 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
             ),
           ],
           const SizedBox(height: 12),
-          // Linked printers section
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF182030) : const Color(0xFFF8FAFC),
+              color: isDark ? AppColors.darkInputFill : AppColors.lightScaffold,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
@@ -1163,39 +1102,60 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'LINKED PRINTER QUEUES (${linkedPrinters.length})',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.0,
+                    Flexible(
+                      child: Text(
+                        'PRINTERS (${linkedPrinters.length})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.9,
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                    Text(
-                      '${host.discoveredPrinters.length} detected',
-                      style: TextStyle(fontSize: 10, color: colors.outline),
-                    ),
+                    if (host.discoveredPrinters.isNotEmpty)
+                      Text(
+                        '${host.discoveredPrinters.length} available',
+                        style: TextStyle(fontSize: 10.5, color: colors.outline),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
                 if (linkedPrinters.isEmpty)
                   Text(
-                    'No printers linked yet. Tap "Browse Queues" to add.',
-                    style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
+                    'No printers linked yet. Tap View Printers to add.',
+                    style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
                   )
                 else
                   Wrap(
                     spacing: 6,
-                    runSpacing: 4,
+                    runSpacing: 6,
                     children: [
                       for (final p in linkedPrinters)
-                        Chip(
-                          avatar: const Icon(Icons.print, size: 14),
-                          label: Text(p.name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isDark ? AppColors.darkCard : Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.cardBorder(isDark)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.print_rounded, size: 14, color: colors.primary),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  p.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                     ],
                   ),
@@ -1211,7 +1171,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                 icon: isBusy
                     ? const InlineSpinner(size: 16, color: Colors.white)
                     : const Icon(Icons.key_rounded, size: 16),
-                label: const Text('Pair PC with 8-Digit PIN / QR', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                label: const Text('Pair PC with PIN / QR', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 42),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -1228,9 +1188,13 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                   icon: isBusy
                       ? const InlineSpinner(size: 16)
                       : const Icon(Icons.network_check_rounded, size: 16),
-                  label: const Text('Test Health', style: TextStyle(fontSize: 12)),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Check Status', style: TextStyle(fontSize: 12)),
+                  ),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
@@ -1239,10 +1203,14 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
               Expanded(
                 child: FilledButton.tonalIcon(
                   onPressed: isBusy ? null : () => _browseHostQueues(host),
-                  icon: const Icon(Icons.list_alt_rounded, size: 16),
-                  label: const Text('Browse Queues', style: TextStyle(fontSize: 12)),
+                  icon: const Icon(Icons.print_rounded, size: 16),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('View Printers', style: TextStyle(fontSize: 12)),
+                  ),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),

@@ -139,6 +139,7 @@ class AppStorage {
 
   Future<void> savePrinterPassword(String printerId, String password) async {
     _fallbackVault['pwd_$printerId'] = password;
+    if (_inMemory) return;
     try {
       await _secure.write(key: 'pwd_$printerId', value: password);
     } catch (_) {
@@ -147,6 +148,7 @@ class AppStorage {
   }
 
   Future<String?> getPrinterPassword(String printerId) async {
+    if (_inMemory) return _fallbackVault['pwd_$printerId'];
     try {
       final value = await _secure.read(key: 'pwd_$printerId');
       if (value != null && value.isNotEmpty) return value;
@@ -156,6 +158,7 @@ class AppStorage {
 
   Future<void> deletePrinterPassword(String printerId) async {
     _fallbackVault.remove('pwd_$printerId');
+    if (_inMemory) return;
     try {
       await _secure.delete(key: 'pwd_$printerId');
     } catch (_) {}
@@ -163,12 +166,14 @@ class AppStorage {
 
   Future<void> savePrinterAuthToken(String printerId, String token) async {
     _fallbackVault['printer_token_$printerId'] = token;
+    if (_inMemory) return;
     try {
       await _secure.write(key: 'printer_token_$printerId', value: token);
     } catch (_) {}
   }
 
   Future<String?> getPrinterAuthToken(String printerId) async {
+    if (_inMemory) return _fallbackVault['printer_token_$printerId'];
     try {
       final value = await _secure.read(key: 'printer_token_$printerId');
       if (value != null && value.isNotEmpty) return value;
@@ -178,6 +183,7 @@ class AppStorage {
 
   Future<void> deletePrinterAuthToken(String printerId) async {
     _fallbackVault.remove('printer_token_$printerId');
+    if (_inMemory) return;
     try {
       await _secure.delete(key: 'printer_token_$printerId');
     } catch (_) {}
@@ -187,12 +193,14 @@ class AppStorage {
 
   Future<void> saveHostAuthToken(String hostId, String token) async {
     _fallbackVault['host_token_$hostId'] = token;
+    if (_inMemory) return;
     try {
       await _secure.write(key: 'host_token_$hostId', value: token);
     } catch (_) {}
   }
 
   Future<String?> getHostAuthToken(String hostId) async {
+    if (_inMemory) return _fallbackVault['host_token_$hostId'];
     try {
       final value = await _secure.read(key: 'host_token_$hostId');
       if (value != null && value.isNotEmpty) return value;
@@ -202,6 +210,7 @@ class AppStorage {
 
   Future<void> deleteHostAuthToken(String hostId) async {
     _fallbackVault.remove('host_token_$hostId');
+    if (_inMemory) return;
     try {
       await _secure.delete(key: 'host_token_$hostId');
     } catch (_) {}
@@ -209,20 +218,22 @@ class AppStorage {
 
   Future<String> getOrCreateInstallationId() async {
     const key = 'installation_device_id';
-    String? existing;
-    try {
-      existing = await _secure.read(key: key);
-    } catch (_) {
-      existing = _fallbackVault[key];
+    String? existing = _fallbackVault[key];
+    if (!_inMemory) {
+      try {
+        existing = await _secure.read(key: key);
+      } catch (_) {}
     }
     if (existing != null && existing.isNotEmpty) return existing;
     final random = Random.secure();
     final bytes = List<int>.generate(18, (_) => random.nextInt(256));
     final created = 'android-${base64Url.encode(bytes).replaceAll('=', '')}';
     _fallbackVault[key] = created;
-    try {
-      await _secure.write(key: key, value: created);
-    } catch (_) {}
+    if (!_inMemory) {
+      try {
+        await _secure.write(key: key, value: created);
+      } catch (_) {}
+    }
     return created;
   }
 }
