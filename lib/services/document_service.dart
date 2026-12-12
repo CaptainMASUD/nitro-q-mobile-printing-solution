@@ -1,11 +1,42 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math' as math;
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:xml/xml.dart';
 import '../models/print_job_options.dart';
+
+class RasterizedPdfPage {
+  const RasterizedPdfPage({
+    required this.width,
+    required this.height,
+    required this.rgba,
+  });
+
+  final int width;
+  final int height;
+  final Uint8List rgba;
+}
+
+class PreparedPdfResult {
+  const PreparedPdfResult({
+    required this.bytes,
+    required this.pageCount,
+    required this.pageRangeAppliedInPdf,
+    required this.layoutAppliedInPdf,
+  });
+
+  final Uint8List bytes;
+  final int pageCount;
+  final bool pageRangeAppliedInPdf;
+  final bool layoutAppliedInPdf;
+}
+
+typedef PdfPageRasterizer = Future<({int totalPages, Map<int, RasterizedPdfPage> pages})>
+    Function(Uint8List pdfBytes, double dpi, Set<int>? neededZeroBased);
 
 class SelectedDocument {
   SelectedDocument({
@@ -44,10 +75,12 @@ class DocumentService {
   DocumentService({
     this.regularFont,
     this.boldFont,
-  });
+    PdfPageRasterizer? pdfRasterizer,
+  }) : _pdfRasterizer = pdfRasterizer;
 
   final pw.Font? regularFont;
   final pw.Font? boldFont;
+  final PdfPageRasterizer? _pdfRasterizer;
 
   static const acceptedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'txt', 'csv', 'docx'];
 
@@ -162,12 +195,13 @@ class DocumentService {
     return null;
   }
 
-  Future<Uint8List> asPdf(
+  Future<PreparedPdfResult> preparePdf(
     SelectedDocument document, {
     PrintJobOptions options = const PrintJobOptions(),
+    bool forPreview = false,
   }) async {
     if (document.isPhotoBatch) {
-      return imagesToPdf(document.photoBatch, options: options);
+      return _imagesToPdfResult(document.photoBatch, options: options);
     }
     switch (document.extension) {
       case 'pdf':
@@ -175,19 +209,23 @@ class DocumentService {
             ascii.decode(document.bytes.sublist(0, 5), allowInvalid: true) != '%PDF-') {
           throw const FormatException('This file is not a valid PDF header.');
         }
-        return document.bytes;
+        return _prepareExistingPdf(
+          document.bytes,
+          options: options,
+          forPreview: forPreview,
+        );
       case 'jpg':
       case 'jpeg':
       case 'png':
-        return _imageToPdf(document.bytes, options: options);
+        return _imagesToPdfResult([document.bytes], options: options);
       case 'txt':
       case 'csv':
-        return _textToPdf(
+        return _textToPdfResult(
           utf8.decode(document.bytes, allowMalformed: true),
           options: options,
         );
       case 'docx':
-        return _textToPdf(
+        return _textToPdfResult(
           extractDocxText(document.bytes),
           options: options,
         );
@@ -196,22 +234,150 @@ class DocumentService {
     }
   }
 
-  Future<Uint8List> _imageToPdf(
-    Uint8List data, {
+  Future<Uint8List> asPdf(
+    SelectedDocument document, {
     PrintJobOptions options = const PrintJobOptions(),
   }) async {
-    final pdf = pw.Document(compress: true);
-    final memoryImage = pw.MemoryImage(data);
-    final pageFormat = options.paperSize.pdfPageFormat(landscape: options.landscape);
-    final fit = options.scaleMode == PrintScaleMode.actual
-        ? pw.BoxFit.scaleDown
-        : pw.BoxFit.contain;
-    pdf.addPage(pw.Page(
-      pageFormat: pageFormat,
-      margin: const pw.EdgeInsets.all(18),
-      build: (_) => pw.Center(child: pw.Image(memoryImage, fit: fit)),
-    ));
-    return pdf.save();
+    final prepared = await preparePdf(document, options: options);
+    return prepared.bytes;
+  }
+
+  static Future<({int totalPages, Map<int, RasterizedPdfPage> pages})>
+      _defaultPdfRasterizer(
+    Uint8List pdfBytes,
+    double dpi,
+    Set<int>? neededZeroBased,
+  ) async {
+    final maxNeeded = (neededZeroBased == null || neededZeroBased.isEmpty)
+        ? null
+        : neededZeroBased.reduce((a, b) => a > b ? a : b);
+    final collected = <int, RasterizedPdfPage>{};
+    var count = 0;
+
+    await for (final raster in Printing.raster(pdfBytes, dpi: dpi)) {
+      if (neededZeroBased == null || neededZeroBased.contains(count)) {
+        collected[count] = RasterizedPdfPage(
+          width: raster.width,
+          height: raster.height,
+          rgba: raster.pixels,
+        );
+      }
+      count++;
+      if (maxNeeded != null && count > maxNeeded) {
+        break;
+      }
+    }
+    return (totalPages: count, pages: collected);
+  }
+
+  Future<PreparedPdfResult> _prepareExistingPdf(
+    Uint8List pdfBytes, {
+    PrintJobOptions options = const PrintJobOptions(),
+    bool forPreview = false,
+  }) async {
+    if (!options.needsClientPdfTransform) {
+      return PreparedPdfResult(
+        bytes: pdfBytes,
+        pageCount: 0,
+        pageRangeAppliedInPdf: false,
+        layoutAppliedInPdf: false,
+      );
+    }
+
+    Set<int>? requestedSet;
+    if (!options.isAllPages) {
+      final spans = PrintJobOptions.parsePageRange(options.pageRange);
+      if (spans == null || spans.isEmpty) {
+        throw const FormatException(
+          'Invalid page range. Enter pages like 1-3, 5.',
+        );
+      }
+      requestedSet = {
+        for (final span in spans)
+          for (var p = span.start; p <= span.end; p++) p - 1,
+      };
+    }
+
+    final dpi = forPreview ? 130.0 : 180.0;
+    final rasterizer = _pdfRasterizer ?? _defaultPdfRasterizer;
+    ({int totalPages, Map<int, RasterizedPdfPage> pages}) rasterResult;
+    try {
+      rasterResult = await rasterizer(pdfBytes, dpi, requestedSet);
+    } on MissingPluginException {
+      if (!options.isAllPages) {
+        throw const FormatException(
+          'Page range filtering on existing PDFs requires native PDF rendering.',
+        );
+      }
+      return PreparedPdfResult(
+        bytes: pdfBytes,
+        pageCount: 0,
+        pageRangeAppliedInPdf: false,
+        layoutAppliedInPdf: false,
+      );
+    }
+
+    final selectedIndices =
+        PrintJobOptions.resolveZeroBasedPages(options, rasterResult.totalPages);
+    final outPdf = pw.Document(compress: true);
+    final pageFormat =
+        options.paperSize.pdfPageFormat(landscape: options.landscape);
+    final isActual = options.scaleMode == PrintScaleMode.actual;
+    final margin =
+        isActual ? pw.EdgeInsets.zero : const pw.EdgeInsets.all(14);
+    final fit = isActual ? pw.BoxFit.scaleDown : pw.BoxFit.contain;
+
+    for (final zeroIdx in selectedIndices) {
+      final pageData = rasterResult.pages[zeroIdx];
+      if (pageData == null) {
+        throw FormatException(
+          'Could not read page ${zeroIdx + 1} from this PDF.',
+        );
+      }
+      final rawImage = pw.RawImage(
+        bytes: pageData.rgba,
+        width: pageData.width,
+        height: pageData.height,
+        dpi: dpi,
+      );
+      pw.Widget imageWidget;
+      if (isActual && pageData.width > 0 && pageData.height > 0) {
+        final actualWidthPt = pageData.width * 72.0 / dpi;
+        final actualHeightPt = pageData.height * 72.0 / dpi;
+        final fitScale = math.min(
+          1.0,
+          math.min(
+            pageFormat.width / actualWidthPt,
+            pageFormat.height / actualHeightPt,
+          ),
+        );
+        final targetW = (actualWidthPt * fitScale).clamp(1.0, pageFormat.width);
+        final targetH =
+            (actualHeightPt * fitScale).clamp(1.0, pageFormat.height);
+        imageWidget = pw.Image(
+          rawImage,
+          width: targetW,
+          height: targetH,
+          fit: pw.BoxFit.contain,
+        );
+      } else {
+        imageWidget = pw.Image(rawImage, fit: fit);
+      }
+      outPdf.addPage(
+        pw.Page(
+          pageFormat: pageFormat,
+          margin: margin,
+          build: (_) => pw.Center(child: imageWidget),
+        ),
+      );
+    }
+
+    return PreparedPdfResult(
+      bytes: await outPdf.save(),
+      pageCount: selectedIndices.length,
+      pageRangeAppliedInPdf: true,
+      layoutAppliedInPdf: true,
+    );
   }
 
   /// Combines multiple raster images (JPG/PNG) into a single or multi-up grid PDF.
@@ -219,38 +385,48 @@ class DocumentService {
     List<Uint8List> images, {
     PrintJobOptions options = const PrintJobOptions(),
   }) async {
+    final prepared = await _imagesToPdfResult(images, options: options);
+    return prepared.bytes;
+  }
+
+  Future<PreparedPdfResult> _imagesToPdfResult(
+    List<Uint8List> images, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     if (images.isEmpty) {
       throw const FormatException('No images provided.');
     }
-    final pdf = pw.Document(compress: true);
-    final pageFormat = options.paperSize.pdfPageFormat(landscape: options.landscape);
-    final fit = options.scaleMode == PrintScaleMode.actual
-        ? pw.BoxFit.scaleDown
-        : pw.BoxFit.contain;
+
     final perPage = (options.photosPerPage == 2 || options.photosPerPage == 4)
         ? options.photosPerPage
         : 1;
-
-    if (perPage == 1) {
-      for (final data in images) {
-        final memoryImage = pw.MemoryImage(data);
-        pdf.addPage(pw.Page(
-          pageFormat: pageFormat,
-          margin: const pw.EdgeInsets.all(18),
-          build: (_) => pw.Center(child: pw.Image(memoryImage, fit: fit)),
-        ));
-      }
-      return pdf.save();
+    final chunks = <List<Uint8List>>[];
+    for (var i = 0; i < images.length; i += perPage) {
+      chunks.add(images.sublist(i, (i + perPage).clamp(0, images.length)));
     }
 
-    for (var i = 0; i < images.length; i += perPage) {
-      final chunk = images.sublist(i, (i + perPage).clamp(0, images.length));
+    final selectedIndices =
+        PrintJobOptions.resolveZeroBasedPages(options, chunks.length);
+    final pdf = pw.Document(compress: true);
+    final pageFormat =
+        options.paperSize.pdfPageFormat(landscape: options.landscape);
+    final isActual = options.scaleMode == PrintScaleMode.actual;
+    final fit = isActual ? pw.BoxFit.scaleDown : pw.BoxFit.contain;
+    final margin =
+        isActual ? pw.EdgeInsets.zero : const pw.EdgeInsets.all(18);
+
+    for (final zeroIdx in selectedIndices) {
+      final chunk = chunks[zeroIdx];
       final pageImages = chunk.map(pw.MemoryImage.new).toList(growable: false);
 
       pdf.addPage(pw.Page(
         pageFormat: pageFormat,
-        margin: const pw.EdgeInsets.all(18),
+        margin: margin,
         build: (_) {
+          if (perPage == 1) {
+            return pw.Center(child: pw.Image(pageImages.single, fit: fit));
+          }
+
           if (perPage == 2) {
             final children = [
               for (var idx = 0; idx < 2; idx++)
@@ -270,7 +446,6 @@ class DocumentService {
                 : pw.Column(children: children);
           }
 
-          // 4-up 2x2 grid
           pw.Widget buildCell(int index) {
             return pw.Expanded(
               child: index < pageImages.length
@@ -293,10 +468,16 @@ class DocumentService {
         },
       ));
     }
-    return pdf.save();
+
+    return PreparedPdfResult(
+      bytes: await pdf.save(),
+      pageCount: selectedIndices.length,
+      pageRangeAppliedInPdf: true,
+      layoutAppliedInPdf: true,
+    );
   }
 
-  Future<Uint8List> _textToPdf(
+  Future<PreparedPdfResult> _textToPdfResult(
     String content, {
     PrintJobOptions options = const PrintJobOptions(),
   }) async {
@@ -316,21 +497,51 @@ class DocumentService {
 
     final effectiveText = regularFont != null ? content : sanitizeTypography(content);
     final pdf = pw.Document(compress: true);
-    final pageFormat = options.paperSize.pdfPageFormat(landscape: options.landscape);
+    final pageFormat =
+        options.paperSize.pdfPageFormat(landscape: options.landscape);
+    final margin = options.scaleMode == PrintScaleMode.actual
+        ? const pw.EdgeInsets.all(14)
+        : const pw.EdgeInsets.all(32);
     try {
       pdf.addPage(pw.MultiPage(
         pageFormat: pageFormat,
-        margin: const pw.EdgeInsets.all(32),
+        margin: margin,
         build: (context) => [
           pw.Text(
             effectiveText,
+            overflow: pw.TextOverflow.span,
             style: regularFont != null
                 ? pw.TextStyle(font: regularFont, fontSize: 10, lineSpacing: 3)
                 : const pw.TextStyle(fontSize: 10, lineSpacing: 3),
           ),
         ],
       ));
-      return await pdf.save();
+
+      final fullBytes = await pdf.save();
+      final allPages = pdf.document.pdfPageList.pages;
+      if (options.isAllPages) {
+        return PreparedPdfResult(
+          bytes: fullBytes,
+          pageCount: allPages.length,
+          pageRangeAppliedInPdf: true,
+          layoutAppliedInPdf: true,
+        );
+      }
+
+      final selectedIndices =
+          PrintJobOptions.resolveZeroBasedPages(options, allPages.length);
+      final keptPages = [for (final idx in selectedIndices) allPages[idx]];
+      allPages
+        ..clear()
+        ..addAll(keptPages);
+      final slicedBytes = await pdf.document.save();
+
+      return PreparedPdfResult(
+        bytes: slicedBytes,
+        pageCount: keptPages.length,
+        pageRangeAppliedInPdf: true,
+        layoutAppliedInPdf: true,
+      );
     } on FormatException {
       rethrow;
     } catch (e) {

@@ -109,7 +109,7 @@ void main() {
               body: PrintOptionsSheet(
                 document: sampleDoc,
                 printers: const [samplePrinter],
-                onPreview: (_) async {},
+                onPreview: (_) async => null,
                 onSelectSystem: (_) {},
                 onSelectPrinter: (_, __) {},
               ),
@@ -174,7 +174,10 @@ void main() {
           body: PrintOptionsSheet(
             document: sampleDoc,
             printers: const [samplePrinter],
-            onPreview: (opts) async => previewedOptions = opts,
+            onPreview: (opts) async {
+              previewedOptions = opts;
+              return null;
+            },
             onSelectSystem: (_) {},
             onSelectPrinter: (_, __) {},
           ),
@@ -189,6 +192,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Legal'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Actual size'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.add_rounded));
     await tester.pumpAndSettle();
 
@@ -197,6 +202,43 @@ void main() {
 
     expect(previewedOptions?.landscape, isTrue);
     expect(previewedOptions?.paperSize, PrintPaperSize.legal);
+    expect(previewedOptions?.scaleMode, PrintScaleMode.actual);
     expect(previewedOptions?.copies, 2);
+  });
+
+  testWidgets('PrintOptionsSheet surfaces inline preview errors and clears them on edit',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: PrintOptionsSheet(
+            document: sampleDoc,
+            printers: const [samplePrinter],
+            onPreview: (_) async => 'Page 2 is out of range (document has 1 page).',
+            onSelectSystem: (_) {},
+            onSelectPrinter: (_, __) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Preview'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Page 2 is out of range (document has 1 page).'),
+      findsOneWidget,
+    );
+
+    // Changing any print setting clears the stale inline error banner
+    await tester.tap(find.text('Landscape'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Page 2 is out of range (document has 1 page).'),
+      findsNothing,
+    );
   });
 }

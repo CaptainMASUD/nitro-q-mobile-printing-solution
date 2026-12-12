@@ -519,12 +519,19 @@ class _PrintShellState extends State<PrintShell> {
   String _errorText(Object e) =>
       e.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', '');
 
-  Future<Uint8List?> _getPdf({
+  Future<PreparedPdfResult?> _preparePdf({
     PrintJobOptions options = const PrintJobOptions(),
+    bool forPreview = false,
     bool showOverlay = true,
+    ValueChanged<String>? onError,
   }) async {
     if (selected == null) {
-      _notice('Choose a document first.');
+      const msg = 'Choose a document first.';
+      if (onError != null) {
+        onError(msg);
+      } else {
+        _notice(msg);
+      }
       return null;
     }
     try {
@@ -532,25 +539,43 @@ class _PrintShellState extends State<PrintShell> {
         _setBusy(
           true,
           title: 'Preparing Document...',
-          subtitle: 'Converting "${selected!.name}" into a print-ready PDF.',
+          subtitle: 'Applying print settings for "${selected!.name}".',
         );
       }
-      return await documents.asPdf(selected!, options: options);
+      return await documents.preparePdf(
+        selected!,
+        options: options,
+        forPreview: forPreview,
+      );
     } catch (e) {
-      _notice(_errorText(e));
+      final msg = _errorText(e);
+      if (onError != null) {
+        onError(msg);
+      } else {
+        _notice(msg);
+      }
       return null;
     } finally {
       if (showOverlay && mounted) _setBusy(false);
     }
   }
 
-  Future<void> _preview({
+  Future<String?> _preview({
     PrintJobOptions options = const PrintJobOptions(),
     bool showOverlay = true,
   }) async {
     final doc = selected;
-    final bytes = await _getPdf(options: options, showOverlay: showOverlay);
-    if (bytes == null || doc == null || !mounted) return;
+    String? prepError;
+    final prepared = await _preparePdf(
+      options: options,
+      forPreview: true,
+      showOverlay: showOverlay,
+      onError: (msg) => prepError = msg,
+    );
+    if (prepared == null) {
+      return prepError ?? 'Unable to prepare document preview.';
+    }
+    if (doc == null || !mounted) return null;
     final colors = Theme.of(context).colorScheme;
     final pageFormat =
         options.paperSize.pdfPageFormat(landscape: options.landscape);
@@ -583,7 +608,7 @@ class _PrintShellState extends State<PrintShell> {
           ),
         ),
         body: PdfPreview(
-          build: (PdfPageFormat format) async => bytes,
+          build: (PdfPageFormat format) async => prepared.bytes,
           initialPageFormat: pageFormat,
           canChangeOrientation: false,
           canChangePageFormat: false,
@@ -594,19 +619,20 @@ class _PrintShellState extends State<PrintShell> {
         ),
       ),
     );
+    return null;
   }
 
   Future<void> _systemPrint({
     PrintJobOptions options = const PrintJobOptions(),
   }) async {
     final doc = selected;
-    final pdfBytes = await _getPdf(options: options);
-    if (pdfBytes == null || doc == null) return;
+    final prepared = await _preparePdf(options: options);
+    if (prepared == null || doc == null) return;
     try {
       final accepted = await Printing.layoutPdf(
         name: doc.name,
         format: options.paperSize.pdfPageFormat(landscape: options.landscape),
-        onLayout: (format) async => pdfBytes,
+        onLayout: (format) async => prepared.bytes,
       );
       await _history(
         doc.name,
@@ -628,15 +654,28 @@ class _PrintShellState extends State<PrintShell> {
     PrintJobOptions options = const PrintJobOptions(),
   }) async {
     final doc = selected;
-    final bytes = await _getPdf(options: options);
-    if (bytes == null || doc == null) return;
+    final prepared = await _preparePdf(options: options);
+    if (prepared == null || doc == null) return;
+    final ippOptions =
+        (prepared.pageRangeAppliedInPdf || prepared.layoutAppliedInPdf)
+            ? options.copyWith(
+                pageRange: prepared.pageRangeAppliedInPdf ? '' : options.pageRange,
+                landscape:
+                    prepared.layoutAppliedInPdf ? false : options.landscape,
+              )
+            : options;
     try {
       _setBusy(
         true,
         title: 'Sending to Printer...',
         subtitle: 'Submitting "${doc.name}" to ${device.name} over Wi-Fi IPP.',
       );
-      final result = await ipp.printPdf(device, bytes, doc.name, options: options);
+      final result = await ipp.printPdf(
+        device,
+        prepared.bytes,
+        doc.name,
+        options: ippOptions,
+      );
       await _history(
         doc.name,
         device.name,
@@ -657,8 +696,11 @@ class _PrintShellState extends State<PrintShell> {
     PrintJobOptions options = const PrintJobOptions(),
   }) async {
     final doc = selected;
-    final bytes = await _getPdf(options: options);
-    if (bytes == null || doc == null) return;
+    final prepared = await _preparePdf(options: options);
+    if (prepared == null || doc == null) return;
+    final connectorOptions = prepared.pageRangeAppliedInPdf
+        ? options.copyWith(pageRange: '')
+        : options;
     try {
       _setBusy(
         true,
@@ -669,10 +711,10 @@ class _PrintShellState extends State<PrintShell> {
       final password = await widget.controller.getPrinterPassword(effective.id);
       final result = await smb.printPdf(
         effective,
-        bytes,
+        prepared.bytes,
         doc.name,
         password: password,
-        options: options,
+        options: connectorOptions,
       );
       if (result['success'] != true) {
         throw Exception(result['error'] as String? ?? 'SMB print job failed.');

@@ -265,6 +265,122 @@ void main() {
         options: const PrintJobOptions(photosPerPage: 4, landscape: true),
       );
       expect(ascii.decode(pdf4.sublist(0, 5)), '%PDF-');
+
+      // Custom range slicing on a 2-page 2-up photo batch (3 images => 2 pages)
+      final preparedPage2 = await docService.preparePdf(
+        batchDoc,
+        options: const PrintJobOptions(photosPerPage: 2, pageRange: '2'),
+      );
+      expect(preparedPage2.pageCount, 1);
+      expect(preparedPage2.pageRangeAppliedInPdf, isTrue);
+
+      // Single image requesting page 2 fails clearly
+      final singleImg = SelectedDocument(name: 'one.png', bytes: tinyPng);
+      expect(
+        () => docService.preparePdf(
+          singleImg,
+          options: const PrintJobOptions(pageRange: '2'),
+        ),
+        throwsA(isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('document has 1 page'),
+        )),
+      );
+    });
+
+    test('preparePdf applies custom page range, paper size, landscape, and actual scale on PDFs',
+        () async {
+      Set<int>? requestedPages;
+      final fakeRaster = Uint8List.fromList(List<int>.filled(4 * 200 * 280, 255));
+      final docService = DocumentService(
+        pdfRasterizer: (bytes, dpi, needed) async {
+          requestedPages = needed;
+          return (
+            totalPages: 3,
+            pages: {
+              0: RasterizedPdfPage(width: 200, height: 280, rgba: fakeRaster),
+              1: RasterizedPdfPage(width: 200, height: 280, rgba: fakeRaster),
+              2: RasterizedPdfPage(width: 200, height: 280, rgba: fakeRaster),
+            },
+          );
+        },
+      );
+
+      final pdfDoc = SelectedDocument(
+        name: 'multi.pdf',
+        bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 mock')),
+      );
+
+      // Default options keep raw vector PDF untouched
+      final passthrough = await docService.preparePdf(pdfDoc);
+      expect(passthrough.pageRangeAppliedInPdf, isFalse);
+      expect(passthrough.layoutAppliedInPdf, isFalse);
+
+      // Custom range + Letter + Landscape + Actual size rebuilds requested page
+      final custom = await docService.preparePdf(
+        pdfDoc,
+        options: const PrintJobOptions(
+          pageRange: '2',
+          paperSize: PrintPaperSize.letter,
+          landscape: true,
+          scaleMode: PrintScaleMode.actual,
+        ),
+      );
+      expect(requestedPages, {1});
+      expect(custom.pageCount, 1);
+      expect(custom.pageRangeAppliedInPdf, isTrue);
+      expect(custom.layoutAppliedInPdf, isTrue);
+      expect(ascii.decode(custom.bytes.sublist(0, 5)), '%PDF-');
+      final rawText = latin1.decode(custom.bytes, allowInvalid: true);
+      expect(rawText, contains('/Count 1'));
+      expect(rawText, contains('/MediaBox[0 0 792 612]'));
+
+      // Out-of-range request throws descriptive FormatException
+      expect(
+        () => docService.preparePdf(
+          pdfDoc,
+          options: const PrintJobOptions(pageRange: '5'),
+        ),
+        throwsA(isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('Page 5 is out of range'),
+        )),
+      );
+    });
+
+    test('preparePdf slices multi-page text documents cleanly', () async {
+      final docService = DocumentService();
+      final longText = List.generate(120, (i) => 'Line ${i + 1}: Sample print item')
+          .join('\n');
+      final textDoc = SelectedDocument(
+        name: 'long.txt',
+        bytes: Uint8List.fromList(utf8.encode(longText)),
+      );
+
+      final allPages = await docService.preparePdf(textDoc);
+      expect(allPages.pageCount, greaterThanOrEqualTo(2));
+
+      final onlyPage2 = await docService.preparePdf(
+        textDoc,
+        options: const PrintJobOptions(pageRange: '2'),
+      );
+      expect(onlyPage2.pageCount, 1);
+      expect(onlyPage2.pageRangeAppliedInPdf, isTrue);
+      expect(ascii.decode(onlyPage2.bytes.sublist(0, 5)), '%PDF-');
+
+      expect(
+        () => docService.preparePdf(
+          textDoc,
+          options: const PrintJobOptions(pageRange: '99'),
+        ),
+        throwsA(isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('Page 99 is out of range'),
+        )),
+      );
     });
   });
 }

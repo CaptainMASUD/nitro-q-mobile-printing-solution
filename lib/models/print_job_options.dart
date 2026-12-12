@@ -75,6 +75,15 @@ class PrintJobOptions {
     return trimmed.isEmpty || trimmed.toLowerCase() == 'all';
   }
 
+  /// True when any page selection, paper size, orientation, or scaling option
+  /// differs from an unaltered full-document A4 portrait fit pass-through.
+  bool get needsClientPdfTransform =>
+      !isAllPages ||
+      landscape ||
+      paperSize != PrintPaperSize.a4 ||
+      scaleMode != PrintScaleMode.fit ||
+      photosPerPage > 1;
+
   String get normalizedPageRange => normalizePageRange(pageRange) ?? '';
 
   String get summary {
@@ -82,8 +91,9 @@ class PrintJobOptions {
     final pagesLabel =
         isAllPages ? 'All pages' : 'Pages ${normalizedPageRange.isEmpty ? pageRange.trim() : normalizedPageRange}';
     final orientLabel = landscape ? 'Landscape' : 'Portrait';
+    final scaleLabel = scaleMode == PrintScaleMode.actual ? ' • Actual size' : '';
     final gridLabel = photosPerPage > 1 ? ' • ${photosPerPage}x grid' : '';
-    return '$copyLabel • $pagesLabel • ${paperSize.label} • $orientLabel$gridLabel';
+    return '$copyLabel • $pagesLabel • ${paperSize.label} • $orientLabel$scaleLabel$gridLabel';
   }
 
   /// Parses a user-entered page range such as `1-3, 5, 7-9`.
@@ -138,6 +148,41 @@ class PrintJobOptions {
     if (spans == null) return null;
     if (spans.isEmpty) return '';
     return spans.map((s) => s.formatted).join(',');
+  }
+
+  /// Resolves [options.pageRange] against a known [totalPages] count into unique
+  /// 0-based page indices, throwing a clear [FormatException] if any page exceeds bounds.
+  static List<int> resolveZeroBasedPages(PrintJobOptions options, int totalPages) {
+    if (totalPages <= 0) {
+      throw const FormatException('Document has no printable pages.');
+    }
+    if (options.isAllPages) {
+      return [for (var i = 0; i < totalPages; i++) i];
+    }
+
+    final spans = parsePageRange(options.pageRange);
+    if (spans == null || spans.isEmpty) {
+      throw const FormatException(
+        'Invalid page range. Enter pages like 1-3, 5.',
+      );
+    }
+
+    final seen = <int>{};
+    final result = <int>[];
+    for (final span in spans) {
+      for (var p = span.start; p <= span.end; p++) {
+        if (p > totalPages) {
+          throw FormatException(
+            'Page $p is out of range (document has $totalPages page${totalPages == 1 ? '' : 's'}).',
+          );
+        }
+        final zeroIdx = p - 1;
+        if (seen.add(zeroIdx)) {
+          result.add(zeroIdx);
+        }
+      }
+    }
+    return result;
   }
 
   PrintJobOptions copyWith({

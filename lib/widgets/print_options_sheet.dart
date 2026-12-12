@@ -24,7 +24,7 @@ class PrintOptionsSheet extends StatefulWidget {
   final void Function(PrintJobOptions options) onSelectSystem;
   final void Function(PrinterDevice printer, PrintJobOptions options)
       onSelectPrinter;
-  final Future<void> Function(PrintJobOptions options)? onPreview;
+  final Future<String?> Function(PrintJobOptions options)? onPreview;
 
   @override
   State<PrintOptionsSheet> createState() => _PrintOptionsSheetState();
@@ -39,13 +39,23 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   int _photosPerPage = 1;
   bool _previewing = false;
   final TextEditingController _rangeController = TextEditingController();
+  final FocusNode _rangeFocus = FocusNode();
   final ValueNotifier<String?> _rangeError = ValueNotifier<String?>(null);
+  final ValueNotifier<String?> _actionError = ValueNotifier<String?>(null);
 
   @override
   void dispose() {
     _rangeController.dispose();
+    _rangeFocus.dispose();
     _rangeError.dispose();
+    _actionError.dispose();
     super.dispose();
+  }
+
+  void _clearActionError() {
+    if (_actionError.value != null) {
+      _actionError.value = null;
+    }
   }
 
   PrintJobOptions? _buildValidatedOptions() {
@@ -94,9 +104,13 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   Future<void> _handlePreview() async {
     final opts = _buildValidatedOptions();
     if (opts == null || widget.onPreview == null) return;
+    _clearActionError();
     setState(() => _previewing = true);
     try {
-      await widget.onPreview!(opts);
+      final error = await widget.onPreview!(opts);
+      if (mounted && error != null && error.trim().isNotEmpty) {
+        _actionError.value = error;
+      }
     } finally {
       if (mounted) setState(() => _previewing = false);
     }
@@ -354,7 +368,10 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                             const SizedBox(width: 10),
                             _CopiesStepper(
                               value: _copies,
-                              onChanged: (v) => setState(() => _copies = v),
+                              onChanged: (v) {
+                                _clearActionError();
+                                setState(() => _copies = v);
+                              },
                             ),
                           ],
                         ),
@@ -366,43 +383,84 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                               label: 'Portrait',
                               icon: Icons.stay_current_portrait_rounded,
                               selected: !_landscape,
-                              onTap: () => setState(() => _landscape = false),
+                              onTap: () {
+                                _clearActionError();
+                                setState(() => _landscape = false);
+                              },
                             ),
                             _chip(
                               label: 'Landscape',
                               icon: Icons.stay_current_landscape_rounded,
                               selected: _landscape,
-                              onTap: () => setState(() => _landscape = true),
+                              onTap: () {
+                                _clearActionError();
+                                setState(() => _landscape = true);
+                              },
                             ),
                           ],
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    // Paper size & scale
+                    // Paper size selector
                     Wrap(
                       spacing: 6,
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        Text(
+                          'Paper',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
                         for (final size in PrintPaperSize.values)
                           _chip(
                             label: size.label,
                             selected: _paperSize == size,
-                            onTap: () => setState(() => _paperSize = size),
+                            onTap: () {
+                              _clearActionError();
+                              setState(() => _paperSize = size);
+                            },
                           ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // Scale mode selector
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Scale',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurface,
+                          ),
+                        ),
                         const SizedBox(width: 4),
                         _chip(
-                          label: _scaleMode.label,
-                          icon: _scaleMode == PrintScaleMode.fit
-                              ? Icons.fit_screen_rounded
-                              : Icons.aspect_ratio_rounded,
+                          label: PrintScaleMode.fit.label,
+                          icon: Icons.fit_screen_rounded,
                           selected: _scaleMode == PrintScaleMode.fit,
-                          onTap: () => setState(() {
-                            _scaleMode = _scaleMode == PrintScaleMode.fit
-                                ? PrintScaleMode.actual
-                                : PrintScaleMode.fit;
-                          }),
+                          onTap: () {
+                            _clearActionError();
+                            setState(() => _scaleMode = PrintScaleMode.fit);
+                          },
+                        ),
+                        _chip(
+                          label: PrintScaleMode.actual.label,
+                          icon: Icons.aspect_ratio_rounded,
+                          selected: _scaleMode == PrintScaleMode.actual,
+                          onTap: () {
+                            _clearActionError();
+                            setState(() => _scaleMode = PrintScaleMode.actual);
+                          },
                         ),
                       ],
                     ),
@@ -427,7 +485,10 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                             _chip(
                               label: '$count / page',
                               selected: _photosPerPage == count,
-                              onTap: () => setState(() => _photosPerPage = count),
+                              onTap: () {
+                                _clearActionError();
+                                setState(() => _photosPerPage = count);
+                              },
                             ),
                         ],
                       ),
@@ -453,13 +514,20 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                           selected: !_customPages,
                           onTap: () {
                             _rangeError.value = null;
+                            _clearActionError();
                             setState(() => _customPages = false);
                           },
                         ),
                         _chip(
                           label: 'Custom range',
                           selected: _customPages,
-                          onTap: () => setState(() => _customPages = true),
+                          onTap: () {
+                            _clearActionError();
+                            setState(() => _customPages = true);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) _rangeFocus.requestFocus();
+                            });
+                          },
                         ),
                       ],
                     ),
@@ -474,9 +542,11 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                                 builder: (context, errText, _) {
                                   return TextField(
                                     controller: _rangeController,
+                                    focusNode: _rangeFocus,
                                     keyboardType: TextInputType.text,
                                     textInputAction: TextInputAction.done,
                                     onChanged: (v) {
+                                      _clearActionError();
                                       if (_rangeError.value != null &&
                                           PrintJobOptions.isValidPageRange(v)) {
                                         _rangeError.value = null;
@@ -500,6 +570,55 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                     ),
                   ],
                 ),
+              ),
+              ValueListenableBuilder<String?>(
+                valueListenable: _actionError,
+                builder: (context, msg, _) {
+                  if (msg == null || msg.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.errorContainer.withValues(
+                          alpha: isDark ? 0.35 : 0.65,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: colors.error.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            color: colors.error,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              msg,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? Colors.white
+                                    : colors.onErrorContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 18),
               Text(

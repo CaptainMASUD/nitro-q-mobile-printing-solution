@@ -55,5 +55,58 @@ void main() {
       expect(base.copyWith(copies: 150).copies, 99);
       expect(base.copyWith(copies: 4).copies, 4);
     });
+
+    test('needsClientPdfTransform detects layout, scale, grid, and page changes', () {
+      expect(const PrintJobOptions().needsClientPdfTransform, isFalse);
+      expect(const PrintJobOptions(copies: 3).needsClientPdfTransform, isFalse);
+      expect(
+        const PrintJobOptions(pageRange: '2').needsClientPdfTransform,
+        isTrue,
+      );
+      expect(
+        const PrintJobOptions(landscape: true).needsClientPdfTransform,
+        isTrue,
+      );
+      expect(
+        const PrintJobOptions(paperSize: PrintPaperSize.letter)
+            .needsClientPdfTransform,
+        isTrue,
+      );
+      expect(
+        const PrintJobOptions(scaleMode: PrintScaleMode.actual)
+            .needsClientPdfTransform,
+        isTrue,
+      );
+      expect(
+        const PrintJobOptions(photosPerPage: 2).needsClientPdfTransform,
+        isTrue,
+      );
+      expect(
+        const PrintJobOptions(scaleMode: PrintScaleMode.actual).summary,
+        contains('Actual size'),
+      );
+    });
+
+    test('resolveZeroBasedPages deduplicates and validates bounds', () {
+      expect(
+        PrintJobOptions.resolveZeroBasedPages(
+          const PrintJobOptions(pageRange: '1-2, 2, 4'),
+          5,
+        ),
+        [0, 1, 3],
+      );
+
+      expect(
+        () => PrintJobOptions.resolveZeroBasedPages(
+          const PrintJobOptions(pageRange: '2'),
+          1,
+        ),
+        throwsA(isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('document has 1 page'),
+        )),
+      );
+    });
   });
 }
