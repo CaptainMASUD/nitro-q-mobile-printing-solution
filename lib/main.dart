@@ -570,7 +570,7 @@ class _PrintShellState extends State<PrintShell> {
       options: options,
       forPreview: true,
       showOverlay: showOverlay,
-      onError: (msg) => prepError = msg,
+      onError: showOverlay ? null : (msg) => prepError = msg,
     );
     if (prepared == null) {
       return prepError ?? 'Unable to prepare document preview.';
