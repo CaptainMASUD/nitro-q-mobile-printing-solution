@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:xml/xml.dart';
+import '../models/print_job_options.dart';
 
 class SelectedDocument {
   SelectedDocument({required this.name, required this.bytes});
@@ -82,7 +82,10 @@ class DocumentService {
     return SelectedDocument(name: f.name, bytes: data);
   }
 
-  Future<Uint8List> asPdf(SelectedDocument document) async {
+  Future<Uint8List> asPdf(
+    SelectedDocument document, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     switch (document.extension) {
       case 'pdf':
         if (document.bytes.length < 5 ||
@@ -93,29 +96,45 @@ class DocumentService {
       case 'jpg':
       case 'jpeg':
       case 'png':
-        return _imageToPdf(document.bytes);
+        return _imageToPdf(document.bytes, options: options);
       case 'txt':
       case 'csv':
-        return _textToPdf(utf8.decode(document.bytes, allowMalformed: true));
+        return _textToPdf(
+          utf8.decode(document.bytes, allowMalformed: true),
+          options: options,
+        );
       case 'docx':
-        return _textToPdf(_extractDocxText(document.bytes));
+        return _textToPdf(
+          extractDocxText(document.bytes),
+          options: options,
+        );
       default:
         throw UnsupportedError('This file format is not supported.');
     }
   }
 
-  Future<Uint8List> _imageToPdf(Uint8List data) async {
+  Future<Uint8List> _imageToPdf(
+    Uint8List data, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     final pdf = pw.Document(compress: true);
     final memoryImage = pw.MemoryImage(data);
+    final pageFormat = options.paperSize.pdfPageFormat(landscape: options.landscape);
+    final fit = options.scaleMode == PrintScaleMode.actual
+        ? pw.BoxFit.scaleDown
+        : pw.BoxFit.contain;
     pdf.addPage(pw.Page(
-      pageFormat: PdfPageFormat.a4,
+      pageFormat: pageFormat,
       margin: const pw.EdgeInsets.all(18),
-      build: (_) => pw.Center(child: pw.Image(memoryImage, fit: pw.BoxFit.contain)),
+      build: (_) => pw.Center(child: pw.Image(memoryImage, fit: fit)),
     ));
     return pdf.save();
   }
 
-  Future<Uint8List> _textToPdf(String content) async {
+  Future<Uint8List> _textToPdf(
+    String content, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     if (content.trim().isEmpty) {
       throw const FormatException('No text was found to print.');
     }
@@ -132,9 +151,10 @@ class DocumentService {
 
     final effectiveText = regularFont != null ? content : sanitizeTypography(content);
     final pdf = pw.Document(compress: true);
+    final pageFormat = options.paperSize.pdfPageFormat(landscape: options.landscape);
     try {
       pdf.addPage(pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
+        pageFormat: pageFormat,
         margin: const pw.EdgeInsets.all(32),
         build: (context) => [
           pw.Text(
@@ -203,6 +223,4 @@ class DocumentService {
       throw FormatException('Cannot read Word document: $e');
     }
   }
-
-  String _extractDocxText(Uint8List bytes) => extractDocxText(bytes);
 }

@@ -1,0 +1,124 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_print/models/print_job_options.dart';
+import 'package:universal_print/models/printer_device.dart';
+import 'package:universal_print/services/document_service.dart';
+import 'package:universal_print/theme/app_theme.dart';
+import 'package:universal_print/widgets/print_options_sheet.dart';
+
+void main() {
+  final sampleDoc = SelectedDocument(
+    name: 'Invoice_2026.pdf',
+    bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 mock')),
+  );
+
+  const samplePrinter = PrinterDevice(
+    id: 'p1',
+    name: 'HP LaserJet Pro M12a',
+    type: PrinterType.smb,
+    host: '192.168.15.12',
+    port: 445,
+    shareName: 'HPLaserJet',
+    useConnector: true,
+    connectorPort: 9123,
+  );
+
+  testWidgets('PrintOptionsSheet adjusts copies, paper, orientation, and custom page range',
+      (tester) async {
+    PrinterDevice? chosenPrinter;
+    PrintJobOptions? chosenOptions;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: PrintOptionsSheet(
+            document: sampleDoc,
+            printers: const [samplePrinter],
+            onSelectSystem: (_) {},
+            onSelectPrinter: (printer, options) {
+              chosenPrinter = printer;
+              chosenOptions = options;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Print Document'), findsOneWidget);
+    expect(find.text('Invoice_2026.pdf'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+
+    // Increment copies twice (1 -> 3)
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('3'), findsOneWidget);
+
+    // Choose Landscape + Letter
+    await tester.tap(find.text('Landscape'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Letter'));
+    await tester.pumpAndSettle();
+
+    // Enable Custom range and test invalid validation first
+    await tester.tap(find.text('Custom range'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '5-2');
+    await tester.ensureVisible(find.text('HP LaserJet Pro M12a'));
+    await tester.tap(find.text('HP LaserJet Pro M12a'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter pages like 1-3, 5'), findsOneWidget);
+    expect(chosenPrinter, isNull);
+
+    // Fix range to valid and submit
+    await tester.enterText(find.byType(TextField), '1-2, 4');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('HP LaserJet Pro M12a'));
+    await tester.tap(find.text('HP LaserJet Pro M12a'));
+    await tester.pumpAndSettle();
+
+    expect(chosenPrinter?.name, 'HP LaserJet Pro M12a');
+    expect(chosenOptions?.copies, 3);
+    expect(chosenOptions?.landscape, isTrue);
+    expect(chosenOptions?.paperSize, PrintPaperSize.letter);
+    expect(chosenOptions?.pageRange, '1-2,4');
+  });
+
+  testWidgets('PrintOptionsSheet renders without overflow on compact 320px width at 1.35x text scale',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (ctx) => MediaQuery(
+            data: MediaQuery.of(ctx).copyWith(
+              textScaler: const TextScaler.linear(1.35),
+            ),
+            child: Scaffold(
+              body: PrintOptionsSheet(
+                document: sampleDoc,
+                printers: const [samplePrinter],
+                onSelectSystem: (_) {},
+                onSelectPrinter: (_, __) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
+}

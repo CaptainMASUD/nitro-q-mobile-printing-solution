@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import '../models/print_job_options.dart';
 import '../models/printer_device.dart';
 import 'windows_connector_service.dart';
 
@@ -280,6 +281,7 @@ class SmbService {
     Uint8List pdfBytes,
     String jobName, {
     String? password,
+    PrintJobOptions options = const PrintJobOptions(),
   }) async {
     if (pdfBytes.isEmpty) throw ArgumentError('PDF data cannot be empty');
 
@@ -290,6 +292,7 @@ class SmbService {
         pdfBytes,
         jobName,
         authToken: printer.authToken,
+        options: options,
       );
     }
 

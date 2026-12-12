@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_print/models/print_job_options.dart';
 import 'package:universal_print/services/document_service.dart';
 
 Uint8List _createMockDocx(String xmlBody) {
@@ -175,6 +176,24 @@ void main() {
           contains('missing word/document.xml'),
         )),
       );
+    });
+
+    test('asPdf respects custom paper size and landscape options for text', () async {
+      final docService = DocumentService();
+      final textDoc = SelectedDocument(
+        name: 'landscape_note.txt',
+        bytes: Uint8List.fromList(utf8.encode('Landscape Print Check')),
+      );
+
+      final pdfBytes = await docService.asPdf(
+        textDoc,
+        options: const PrintJobOptions(
+          paperSize: PrintPaperSize.letter,
+          landscape: true,
+        ),
+      );
+      expect(pdfBytes.isNotEmpty, isTrue);
+      expect(ascii.decode(pdfBytes.sublist(0, 5)), '%PDF-');
     });
   });
 }

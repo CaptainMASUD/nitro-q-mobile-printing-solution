@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import '../models/print_job_options.dart';
 import '../models/printer_device.dart';
 
 /// A minimal, standards-based IPP/1.1 implementation.
@@ -11,6 +12,7 @@ class IppService {
   static const int _getPrinterAttributes = 0x000B;
   static const int _printJob = 0x0002;
   static const int _operationAttributes = 0x01;
+  static const int _jobAttributes = 0x02;
   static const int _endOfAttributes = 0x03;
 
   static Uint8List buildRequest({
@@ -21,6 +23,7 @@ class IppService {
     String? jobName,
     List<String> requestedAttributes = const [],
     Uint8List? document,
+    PrintJobOptions options = const PrintJobOptions(),
   }) {
     final b = BytesBuilder(copy: false);
     b.add([1, 1]); // IPP 1.1
@@ -42,6 +45,34 @@ class IppService {
     for (var i = 0; i < requestedAttributes.length; i++) {
       _attribute(b, 0x44, i == 0 ? 'requested-attributes' : '', requestedAttributes[i]);
     }
+
+    final hasCopies = document != null && options.copies > 1;
+    final hasLandscape = document != null && options.landscape;
+    final pageSpans = document != null && !options.isAllPages
+        ? PrintJobOptions.parsePageRange(options.pageRange)
+        : null;
+    final hasPageRanges = pageSpans != null && pageSpans.isNotEmpty;
+
+    if (hasCopies || hasLandscape || hasPageRanges) {
+      b.addByte(_jobAttributes);
+      if (hasCopies) {
+        _intAttribute(b, 0x21, 'copies', options.copies);
+      }
+      if (hasLandscape) {
+        _intAttribute(b, 0x23, 'orientation-requested', 4);
+      }
+      if (hasPageRanges) {
+        for (var i = 0; i < pageSpans.length; i++) {
+          _rangeAttribute(
+            b,
+            i == 0 ? 'page-ranges' : '',
+            pageSpans[i].start,
+            pageSpans[i].end,
+          );
+        }
+      }
+    }
+
     b.addByte(_endOfAttributes);
     if (document != null) b.add(document);
     return b.takeBytes();
@@ -55,6 +86,25 @@ class IppService {
     b.add(name);
     _writeShort(b, bytes.length);
     b.add(bytes);
+  }
+
+  static void _intAttribute(BytesBuilder b, int tag, String key, int value) {
+    final name = Uint8List.fromList(key.codeUnits);
+    b.addByte(tag);
+    _writeShort(b, name.length);
+    b.add(name);
+    _writeShort(b, 4);
+    _writeInt(b, value);
+  }
+
+  static void _rangeAttribute(BytesBuilder b, String key, int start, int end) {
+    final name = Uint8List.fromList(key.codeUnits);
+    b.addByte(0x33);
+    _writeShort(b, name.length);
+    b.add(name);
+    _writeShort(b, 8);
+    _writeInt(b, start);
+    _writeInt(b, end);
   }
 
   static void _writeShort(BytesBuilder b, int n) =>
@@ -180,8 +230,9 @@ class IppService {
   Future<IppReply> printPdf(
     PrinterDevice printer,
     Uint8List pdfBytes,
-    String jobName,
-  ) async {
+    String jobName, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     if (pdfBytes.isEmpty) throw ArgumentError('PDF cannot be empty');
     final capability = await probe(printer);
     if (!capability.acceptsPdf) {
@@ -199,6 +250,7 @@ class IppService {
         documentFormat: 'application/pdf',
         jobName: jobName,
         document: pdfBytes,
+        options: options,
       ),
     );
     if (!response.isSuccessful) {

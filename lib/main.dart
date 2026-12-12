@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
 import 'package:pdf/pdf.dart';
 import 'models/print_host.dart';
+import 'models/print_job_options.dart';
 import 'models/printer_device.dart';
 import 'models/print_record.dart';
 import 'screens/print_hosts_screen.dart';
@@ -21,6 +22,7 @@ import 'widgets/app_loaders.dart';
 import 'widgets/app_transitions.dart';
 import 'widgets/app_ui_kit.dart';
 import 'widgets/feature_card.dart';
+import 'widgets/print_options_sheet.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -361,7 +363,9 @@ class _PrintShellState extends State<PrintShell> {
   String _errorText(Object e) =>
       e.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', '');
 
-  Future<Uint8List?> _getPdf() async {
+  Future<Uint8List?> _getPdf({
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     if (selected == null) {
       _notice('Choose a document first.');
       return null;
@@ -372,7 +376,7 @@ class _PrintShellState extends State<PrintShell> {
         title: 'Preparing Document...',
         subtitle: 'Converting "${selected!.name}" into a print-ready PDF.',
       );
-      return await documents.asPdf(selected!);
+      return await documents.asPdf(selected!, options: options);
     } catch (e) {
       _notice(_errorText(e));
       return null;
@@ -402,13 +406,16 @@ class _PrintShellState extends State<PrintShell> {
     );
   }
 
-  Future<void> _systemPrint() async {
+  Future<void> _systemPrint({
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     final doc = selected;
-    final pdfBytes = await _getPdf();
+    final pdfBytes = await _getPdf(options: options);
     if (pdfBytes == null || doc == null) return;
     try {
       final accepted = await Printing.layoutPdf(
         name: doc.name,
+        format: options.paperSize.pdfPageFormat(landscape: options.landscape),
         onLayout: (format) async => pdfBytes,
       );
       await _history(
@@ -416,7 +423,7 @@ class _PrintShellState extends State<PrintShell> {
         'Android print service',
         accepted ? 'Handed to Android' : 'Cancelled',
         accepted
-            ? 'The system print flow completed; paper output is not independently verified.'
+            ? 'Sent to Android (${options.summary}); paper output is not independently verified.'
             : 'User cancelled the print dialog.',
       );
       _notice(accepted ? 'Sent to Android print service.' : 'Printing cancelled.');
@@ -426,9 +433,12 @@ class _PrintShellState extends State<PrintShell> {
     }
   }
 
-  Future<void> _ippPrint(PrinterDevice device) async {
+  Future<void> _ippPrint(
+    PrinterDevice device, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     final doc = selected;
-    final bytes = await _getPdf();
+    final bytes = await _getPdf(options: options);
     if (bytes == null || doc == null) return;
     try {
       _setBusy(
@@ -436,12 +446,12 @@ class _PrintShellState extends State<PrintShell> {
         title: 'Sending to Printer...',
         subtitle: 'Submitting "${doc.name}" to ${device.name} over Wi-Fi IPP.',
       );
-      final result = await ipp.printPdf(device, bytes, doc.name);
+      final result = await ipp.printPdf(device, bytes, doc.name, options: options);
       await _history(
         doc.name,
         device.name,
         'Accepted by printer',
-        'IPP job ID: ${result.jobId ?? 'not provided'}; physical output is not confirmed.',
+        'IPP job ID: ${result.jobId ?? 'not provided'} • ${options.summary}.',
       );
       _notice('IPP print job accepted by ${device.name}.');
     } catch (e) {
@@ -452,9 +462,12 @@ class _PrintShellState extends State<PrintShell> {
     }
   }
 
-  Future<void> _smbPrint(PrinterDevice device) async {
+  Future<void> _smbPrint(
+    PrinterDevice device, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     final doc = selected;
-    final bytes = await _getPdf();
+    final bytes = await _getPdf(options: options);
     if (bytes == null || doc == null) return;
     try {
       _setBusy(
@@ -464,7 +477,13 @@ class _PrintShellState extends State<PrintShell> {
       );
       final effective = await _resolveEffectivePrinter(device);
       final password = await widget.controller.getPrinterPassword(effective.id);
-      final result = await smb.printPdf(effective, bytes, doc.name, password: password);
+      final result = await smb.printPdf(
+        effective,
+        bytes,
+        doc.name,
+        password: password,
+        options: options,
+      );
       if (result['success'] != true) {
         throw Exception(result['error'] as String? ?? 'SMB print job failed.');
       }
@@ -476,8 +495,8 @@ class _PrintShellState extends State<PrintShell> {
         verified ? 'Accepted by spooler' : 'Submitted (Unverified)',
         result['message'] as String? ??
             (verified
-                ? 'Job #$jobId accepted by Windows spooler; printing in progress.'
-                : 'Print command submitted to Windows; spooler job unverified.'),
+                ? 'Job #$jobId accepted (${options.summary}); printing in progress.'
+                : 'Submitted to Windows (${options.summary}); spooler job unverified.'),
       );
       _notice(verified
           ? 'Print job accepted by ${effective.name}.'
@@ -490,11 +509,14 @@ class _PrintShellState extends State<PrintShell> {
     }
   }
 
-  Future<void> _printToDevice(PrinterDevice device) async {
+  Future<void> _printToDevice(
+    PrinterDevice device, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
     if (device.isIpp) {
-      await _ippPrint(device);
+      await _ippPrint(device, options: options);
     } else {
-      await _smbPrint(device);
+      await _smbPrint(device, options: options);
     }
   }
 
@@ -563,163 +585,25 @@ class _PrintShellState extends State<PrintShell> {
       _notice('Choose a document first.');
       return;
     }
-    final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       sheetAnimationStyle: AppModal.sheetAnimationStyle,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: _brand.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(Icons.print_rounded, color: _brand, size: 24),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Print Document',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Choose destination printer or system service',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // Document banner
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: selected!.extension == 'pdf'
-                            ? const Color(0xFFEF4444).withValues(alpha: 0.12)
-                            : _brand.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        selected!.extension == 'pdf'
-                            ? Icons.picture_as_pdf_rounded
-                            : Icons.description_rounded,
-                        color: selected!.extension == 'pdf'
-                            ? const Color(0xFFEF4444)
-                            : _brand,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            selected!.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${selected!.typeLabel} • ${(selected!.bytes.length / 1024).toStringAsFixed(1)} KB',
-                            style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'DESTINATION',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 11,
-                  letterSpacing: 1.2,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
-              FeatureCard(
-                icon: Icons.phone_android_rounded,
-                title: 'Android print service',
-                subtitle: 'Send to standard Android system print spooler',
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _systemPrint();
-                  });
-                },
-                tint: const Color(0xFF10B981),
-              ),
-              const SizedBox(height: 10),
-              if (widget.controller.printers.isNotEmpty) ...[
-                for (final printer in widget.controller.printers)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: FeatureCard(
-                      icon: printer.isIpp
-                          ? Icons.print_rounded
-                          : Icons.desktop_windows_rounded,
-                      title: printer.name,
-                      subtitle: printer.isIpp
-                          ? '${printer.host}:${printer.port} • IPP PDF'
-                          : '\\\\${printer.host}\\${printer.shareName} • ${printer.useConnector ? 'Windows Host Driver' : 'SMB Spooler'}',
-                      tint: printer.isIpp ? _brand : const Color(0xFF0078D4),
-                      onTap: () {
-                        Navigator.pop(sheetContext);
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (mounted) _printToDevice(printer);
-                        });
-                      },
-                    ),
-                  ),
-              ],
-              if (widget.controller.printers.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    'No direct IPP or Windows printers saved yet. Add a printer from the Printers tab.',
-                    style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
-                  ),
-                ),
-            ],
-          ),
-        ),
+      builder: (_) => PrintOptionsSheet(
+        document: selected!,
+        printers: widget.controller.printers,
+        onSelectSystem: (options) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _systemPrint(options: options);
+          });
+        },
+        onSelectPrinter: (printer, options) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _printToDevice(printer, options: options);
+          });
+        },
       ),
     );
   }

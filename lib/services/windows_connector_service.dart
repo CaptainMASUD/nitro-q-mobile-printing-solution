@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../models/print_host.dart';
+import '../models/print_job_options.dart';
 import '../models/printer_device.dart';
 import 'network_status_service.dart';
 
@@ -427,6 +428,7 @@ class WindowsConnectorService {
     Uint8List pdfBytes,
     String jobName, {
     String? authToken,
+    PrintJobOptions options = const PrintJobOptions(),
     Duration timeout = const Duration(seconds: 75),
   }) async {
     if (pdfBytes.isEmpty) throw ArgumentError('PDF data cannot be empty');
@@ -444,15 +446,27 @@ class WindowsConnectorService {
     );
     var waitingForConnectorResponse = false;
     try {
+      final queryParams = <String, String>{
+        'printer': targetPrinter,
+        'jobName': jobName,
+        'paperSize': options.paperSize.apiValue,
+        'orientation': options.landscape ? 'landscape' : 'portrait',
+        'fitToPage':
+            options.scaleMode == PrintScaleMode.fit ? 'true' : 'false',
+      };
+      if (options.copies > 1) {
+        queryParams['copies'] = options.copies.toString();
+      }
+      if (!options.isAllPages && options.normalizedPageRange.isNotEmpty) {
+        queryParams['pageRange'] = options.normalizedPageRange;
+      }
+
       final uri = Uri(
         scheme: printer.connectorSecure ? 'https' : 'http',
         host: printer.host,
         port: printer.connectorPort,
         path: '/print',
-        queryParameters: {
-          'printer': targetPrinter,
-          'jobName': jobName,
-        },
+        queryParameters: queryParams,
       );
 
       final req =

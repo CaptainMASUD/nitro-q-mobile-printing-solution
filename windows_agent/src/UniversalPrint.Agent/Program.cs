@@ -206,7 +206,17 @@ app.MapGet("/status", async (HttpContext ctx, string? printer, ITokenVault vault
 });
 
 // POST /print
-app.MapPost("/print", async (HttpContext ctx, string? printer, string? jobName, ITokenVault vault, IPrintService printService) =>
+app.MapPost("/print", async (
+    HttpContext ctx,
+    string? printer,
+    string? jobName,
+    int? copies,
+    string? pageRange,
+    string? orientation,
+    string? paperSize,
+    bool? fitToPage,
+    ITokenVault vault,
+    IPrintService printService) =>
 {
     if (!AuthenticateRequest(ctx, vault, out var device))
     {
@@ -222,10 +232,28 @@ app.MapPost("/print", async (HttpContext ctx, string? printer, string? jobName, 
         });
     }
 
+    var printOptions = new AgentPrintOptions
+    {
+        Copies = copies ?? 1,
+        PageRange = pageRange,
+        Orientation = orientation,
+        PaperSize = paperSize,
+        FitToPage = fitToPage ?? true
+    };
+    if (!printOptions.TryBuildSumatraPrintSettings(out _, out var optionError))
+    {
+        return Results.BadRequest(new PrintJobResponse
+        {
+            Success = false,
+            Printer = printer,
+            Error = optionError ?? "Invalid print options."
+        });
+    }
+
     var effectiveJobName = string.IsNullOrWhiteSpace(jobName) ? "Mobile Document" : jobName.Trim();
     var length = ctx.Request.ContentLength ?? 0;
 
-    var result = await printService.PrintPdfAsync(printer, effectiveJobName, ctx.Request.Body, length, ctx.RequestAborted);
+    var result = await printService.PrintPdfAsync(printer, effectiveJobName, ctx.Request.Body, length, printOptions, ctx.RequestAborted);
 
     // Record into history.json
     try

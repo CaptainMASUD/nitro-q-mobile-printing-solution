@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_print/models/print_job_options.dart';
 import 'package:universal_print/services/ipp_service.dart';
 
 void main() {
@@ -32,5 +33,28 @@ void main() {
   test('Does not treat client error as a successful job', () {
     final reply = IppService.parseReply(Uint8List.fromList([1, 1, 4, 11, 0, 0, 0, 1, 3]));
     expect(reply.isSuccessful, false);
+  });
+
+  test('Encodes IPP job template attributes for copies, landscape, and page ranges', () {
+    final docBytes = Uint8List.fromList('%PDF-1.4'.codeUnits);
+    final request = IppService.buildRequest(
+      operation: 0x0002,
+      printerUri: Uri.parse('ipp://192.168.1.50:631/ipp/print'),
+      requestId: 7,
+      documentFormat: 'application/pdf',
+      jobName: 'Report',
+      document: docBytes,
+      options: const PrintJobOptions(
+        copies: 3,
+        landscape: true,
+        pageRange: '1-2, 5',
+      ),
+    );
+    final text = String.fromCharCodes(request);
+    expect(request.contains(0x02), isTrue); // job-attributes-tag
+    expect(text, contains('copies'));
+    expect(text, contains('orientation-requested'));
+    expect(text, contains('page-ranges'));
+    expect(request.sublist(request.length - docBytes.length), docBytes);
   });
 }

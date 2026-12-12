@@ -138,8 +138,20 @@ public class WindowsPrintService : IPrintService
         string jobName,
         Stream pdfStream,
         long contentLength,
+        AgentPrintOptions? options = null,
         CancellationToken ct = default)
     {
+        string? printSettings = null;
+        if (options != null && !options.TryBuildSumatraPrintSettings(out printSettings, out var validationError))
+        {
+            return new PrintJobResponse
+            {
+                Success = false,
+                Printer = printerName,
+                Error = validationError ?? "Invalid print options."
+            };
+        }
+
         if (contentLength <= 0)
         {
             return new PrintJobResponse
@@ -218,22 +230,30 @@ public class WindowsPrintService : IPrintService
             var fileSizeBytes = new FileInfo(tempFile).Length;
             var fileSizeKb = Math.Max(1, fileSizeBytes / 1024);
 
-            _logger.LogInformation("Submitting print job '{JobName}' ({SizeKb} KB) to '{Printer}' using SumatraPDF...",
-                jobName, fileSizeKb, targetPrinter.Name);
+            _logger.LogInformation("Submitting print job '{JobName}' ({SizeKb} KB) to '{Printer}' using SumatraPDF (settings: {Settings})...",
+                jobName, fileSizeKb, targetPrinter.Name, printSettings ?? "default");
 
             // Snapshot active spooler job IDs before render
             var beforeJobIds = GetActiveJobIds(targetPrinter.Name);
 
-            // Launch SumatraPDF: -print-to "<PrinterName>" -silent "<Path>"
+            // Launch SumatraPDF safely via ArgumentList: -print-to <PrinterName> [-print-settings <Settings>] -silent <Path>
             var psi = new ProcessStartInfo
             {
                 FileName = sumatraPath,
-                Arguments = $"-print-to \"{targetPrinter.Name}\" -silent \"{tempFile}\"",
                 CreateNoWindow = true,
                 UseShellExecute = false,
                 RedirectStandardError = true,
                 RedirectStandardOutput = true
             };
+            psi.ArgumentList.Add("-print-to");
+            psi.ArgumentList.Add(targetPrinter.Name);
+            if (!string.IsNullOrEmpty(printSettings))
+            {
+                psi.ArgumentList.Add("-print-settings");
+                psi.ArgumentList.Add(printSettings);
+            }
+            psi.ArgumentList.Add("-silent");
+            psi.ArgumentList.Add(tempFile);
 
             using var process = Process.Start(psi);
             if (process == null)
