@@ -43,6 +43,47 @@ class WindowsPrinterInfo {
       };
 }
 
+class ConnectorJobStatus {
+  const ConnectorJobStatus({
+    required this.jobId,
+    required this.printer,
+    required this.status,
+    this.documentName = '',
+    this.inSpooler = false,
+    this.isTerminal = false,
+    this.hasError = false,
+    this.pagesPrinted = 0,
+    this.totalPages = 0,
+    this.message = '',
+  });
+
+  final int jobId;
+  final String printer;
+  final String status;
+  final String documentName;
+  final bool inSpooler;
+  final bool isTerminal;
+  final bool hasError;
+  final int pagesPrinted;
+  final int totalPages;
+  final String message;
+
+  factory ConnectorJobStatus.fromJson(Map<String, dynamic> map) {
+    return ConnectorJobStatus(
+      jobId: (map['jobId'] as num?)?.toInt() ?? 0,
+      printer: (map['printer'] as String?) ?? '',
+      status: (map['status'] as String?) ?? 'Unknown',
+      documentName: (map['documentName'] as String?) ?? '',
+      inSpooler: map['inSpooler'] == true,
+      isTerminal: map['isTerminal'] == true,
+      hasError: map['hasError'] == true,
+      pagesPrinted: (map['pagesPrinted'] as num?)?.toInt() ?? 0,
+      totalPages: (map['totalPages'] as num?)?.toInt() ?? 0,
+      message: (map['message'] as String?) ?? '',
+    );
+  }
+}
+
 class ConnectorStatusResult {
   const ConnectorStatusResult({
     required this.isOnline,
@@ -531,6 +572,51 @@ class WindowsConnectorService {
         '${printer.host}:${printer.connectorPort}. Start start_connector.bat, verify the PC address, '
         'and allow TCP port ${printer.connectorPort} through Windows Firewall.',
       );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Queries live Windows Print Spooler status for a submitted job ID.
+  /// Returns `null` if the host does not implement `/jobs/{jobId}` (e.g. legacy connector)
+  /// or cannot be reached cleanly.
+  Future<ConnectorJobStatus?> getJobStatus(
+    PrinterDevice printer,
+    int jobId, {
+    String? authToken,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (jobId <= 0) return null;
+    final targetPrinter =
+        printer.shareName.isNotEmpty ? printer.shareName : printer.name;
+    final token = authToken ?? printer.authToken ?? '';
+    final client = _createClient(
+      connectionTimeout: timeout,
+      secure: printer.connectorSecure,
+      certificateSha256: printer.connectorCertificateSha256,
+    );
+    try {
+      final uri = Uri(
+        scheme: printer.connectorSecure ? 'https' : 'http',
+        host: printer.host,
+        port: printer.connectorPort,
+        path: '/jobs/$jobId',
+        queryParameters: {'printer': targetPrinter},
+      );
+      final req = await client.getUrl(uri).timeout(timeout);
+      req.headers.set('Accept', 'application/json');
+      if (token.isNotEmpty) {
+        req.headers.set('X-Print-Auth-Token', token);
+        req.headers.set('Authorization', 'Bearer $token');
+      }
+      final resp = await req.close().timeout(timeout);
+      if (resp.statusCode != 200) return null;
+      final body = await resp.transform(utf8.decoder).join();
+      final data = jsonDecode(body);
+      if (data is! Map<String, dynamic>) return null;
+      return ConnectorJobStatus.fromJson(data);
+    } catch (_) {
+      return null;
     } finally {
       client.close(force: true);
     }

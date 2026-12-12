@@ -39,6 +39,20 @@ public static partial class WinSpool
     public const int PRINTER_STATUS_SERVER_UNKNOWN = 0x00800000;
     public const int PRINTER_STATUS_POWER_SAVE = 0x01000000;
 
+    public const int JOB_STATUS_PAUSED = 0x00000001;
+    public const int JOB_STATUS_ERROR = 0x00000002;
+    public const int JOB_STATUS_DELETING = 0x00000004;
+    public const int JOB_STATUS_SPOOLING = 0x00000008;
+    public const int JOB_STATUS_PRINTING = 0x00000010;
+    public const int JOB_STATUS_OFFLINE = 0x00000020;
+    public const int JOB_STATUS_PAPEROUT = 0x00000040;
+    public const int JOB_STATUS_PRINTED = 0x00000080;
+    public const int JOB_STATUS_DELETED = 0x00000100;
+    public const int JOB_STATUS_BLOCKED_DEVQ = 0x00000200;
+    public const int JOB_STATUS_USER_INTERVENTION = 0x00000400;
+    public const int JOB_STATUS_RESTART = 0x00000800;
+    public const int JOB_STATUS_COMPLETE = 0x00001000;
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
     public struct PRINTER_INFO_2
     {

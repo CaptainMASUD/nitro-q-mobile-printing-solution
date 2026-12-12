@@ -4,7 +4,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_print/models/print_record.dart';
 import 'package:universal_print/models/printer_device.dart';
+import 'package:universal_print/services/app_controller.dart';
+import 'package:universal_print/services/app_storage.dart';
 import 'package:universal_print/services/windows_connector_service.dart';
 
 void main() {
@@ -166,6 +169,125 @@ void main() {
         expect(result.hostname, 'SERVER-PC-01');
         expect(result.printerStatus, 'Normal');
         expect(result.osInfo, 'Microsoft Windows 11');
+      } finally {
+        await server.close(force: true);
+      }
+    });
+
+    test('getJobStatus fetches spooler progress and handles 404 gracefully', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        if (request.uri.path == '/jobs/42') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write(jsonEncode({
+              'jobId': 42,
+              'printer': 'HP LaserJet Pro M12a',
+              'documentName': 'Invoice.pdf',
+              'status': 'Printing',
+              'inSpooler': true,
+              'isTerminal': false,
+              'hasError': false,
+              'pagesPrinted': 1,
+              'totalPages': 3,
+              'message': 'Job #42: Printing (1/3 pages)',
+            }));
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+
+      final printer = PrinterDevice(
+        id: 'win-1',
+        name: 'HP LaserJet Pro M12a',
+        host: InternetAddress.loopbackIPv4.address,
+        type: PrinterType.windowsConnector,
+        shareName: 'HP LaserJet Pro M12a',
+        useConnector: true,
+        connectorPort: server.port,
+        connectorSecure: false,
+        authToken: 'UPD-token',
+      );
+
+      try {
+        const connector = WindowsConnectorService();
+        final active = await connector.getJobStatus(printer, 42);
+        expect(active, isNotNull);
+        expect(active!.status, 'Printing');
+        expect(active.pagesPrinted, 1);
+        expect(active.totalPages, 3);
+        expect(active.isTerminal, isFalse);
+
+        final legacy = await connector.getJobStatus(printer, 99);
+        expect(legacy, isNull);
+      } finally {
+        await server.close(force: true);
+      }
+    });
+  });
+
+  group('AppController live status & history updates', () {
+    test('refreshPrinterStatuses updates live map and updateRecord mutates status in-place',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        if (request.uri.path == '/health') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write(jsonEncode({
+              'status': 'healthy',
+              'version': '2.0.0',
+              'machineName': 'DESK-PC',
+            }));
+        } else if (request.uri.path == '/status') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write(jsonEncode({
+              'printer': 'HP LaserJet Pro M12a',
+              'isOnline': true,
+              'printerStatus': 'Normal',
+            }));
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+
+      try {
+        final controller = AppController(AppStorage(inMemory: true));
+        await controller.initialize();
+        await controller.savePrinter(PrinterDevice(
+          id: 'p-live',
+          name: 'HP LaserJet Pro M12a',
+          host: InternetAddress.loopbackIPv4.address,
+          type: PrinterType.windowsConnector,
+          shareName: 'HP LaserJet Pro M12a',
+          useConnector: true,
+          connectorPort: server.port,
+          connectorSecure: false,
+        ));
+
+        await controller.refreshPrinterStatuses();
+        expect(controller.printerOnlineStatus['p-live'], isTrue);
+        expect(controller.printerStatusLabel['p-live'], 'Normal');
+
+        await controller.addRecord(PrintRecord(
+          id: 'rec-1',
+          fileName: 'Report.pdf',
+          destination: 'HP LaserJet Pro M12a',
+          date: DateTime(2026, 1, 1),
+          status: 'Accepted by spooler',
+          details: 'Job #42 accepted',
+        ));
+        await controller.updateRecord(
+          'rec-1',
+          status: 'Sent to printer',
+          details: 'Job #42 finished spooling',
+        );
+
+        expect(controller.history.single.status, 'Sent to printer');
+        expect(controller.history.single.details, 'Job #42 finished spooling');
       } finally {
         await server.close(force: true);
       }

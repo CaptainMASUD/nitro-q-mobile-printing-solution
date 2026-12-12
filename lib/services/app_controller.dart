@@ -3,6 +3,8 @@ import '../models/print_host.dart';
 import '../models/printer_device.dart';
 import '../models/print_record.dart';
 import 'app_storage.dart';
+import 'ipp_service.dart';
+import 'smb_service.dart';
 import 'windows_connector_service.dart';
 
 class AppController extends ChangeNotifier {
@@ -12,6 +14,9 @@ class AppController extends ChangeNotifier {
   List<PrintHost> hosts = [];
   List<PrintRecord> history = [];
   String? defaultPrinterId;
+  final Map<String, bool?> printerOnlineStatus = {};
+  final Map<String, String> printerStatusLabel = {};
+  bool refreshingPrinters = false;
   final ValueNotifier<bool> darkModeNotifier = ValueNotifier<bool>(false);
   bool get darkMode => darkModeNotifier.value;
   set darkMode(bool value) => darkModeNotifier.value = value;
@@ -238,6 +243,105 @@ class AppController extends ChangeNotifier {
     if (history.length > 100) history = history.take(100).toList();
     await storage.saveHistory(history);
     notifyListeners();
+  }
+
+  Future<void> updateRecord(
+    String id, {
+    String? status,
+    String? details,
+  }) async {
+    final pos = history.indexWhere((r) => r.id == id);
+    if (pos < 0) return;
+    history[pos] = history[pos].copyWith(status: status, details: details);
+    await storage.saveHistory(history);
+    notifyListeners();
+  }
+
+  Future<void> refreshPrinterStatuses({
+    WindowsConnectorService? connector,
+    IppService? ipp,
+    SmbService? smb,
+  }) async {
+    if (refreshingPrinters || printers.isEmpty) return;
+    refreshingPrinters = true;
+    notifyListeners();
+
+    final effectiveConnector = connector ?? const WindowsConnectorService();
+    final effectiveIpp = ipp ?? IppService();
+    final effectiveSmb = smb ?? SmbService(connectorService: effectiveConnector);
+
+    try {
+      await Future.wait(
+        printers.map((p) async {
+          try {
+            if (p.isIpp) {
+              final cap = await effectiveIpp
+                  .probe(p)
+                  .timeout(const Duration(seconds: 3));
+              final offline = cap.state.toLowerCase().contains('stopped') ||
+                  cap.state.toLowerCase().contains('offline');
+              printerOnlineStatus[p.id] = !offline;
+              printerStatusLabel[p.id] = cap.state;
+            } else if (p.useConnector) {
+              final host = getHostForPrinter(p);
+              var token = p.authToken;
+              if ((token == null || token.isEmpty) && host != null) {
+                token = await getHostAuthToken(host.id);
+                if (token == null || token.isEmpty) token = host.authToken;
+              }
+              final res = await effectiveConnector.checkStatus(
+                p.host,
+                p.connectorPort,
+                printerName: p.shareName.isNotEmpty ? p.shareName : p.name,
+                authToken: token,
+                secure: host?.secure ?? p.connectorSecure,
+                certificateSha256: (host?.certificateSha256.isNotEmpty ?? false)
+                    ? host!.certificateSha256
+                    : p.connectorCertificateSha256,
+                timeout: const Duration(seconds: 3),
+              );
+              final printerOffline = res.printerStatus.toLowerCase().contains('offline') ||
+                  res.printerStatus.toLowerCase().contains('notfound');
+              printerOnlineStatus[p.id] = res.isOnline && !printerOffline;
+              printerStatusLabel[p.id] = res.isOnline
+                  ? (res.printerStatus.isNotEmpty ? res.printerStatus : 'Ready')
+                  : (res.isUnauthorized ? 'Needs Pairing' : 'Offline');
+              if (host != null) {
+                final nextStatus = res.isOnline
+                    ? HostHealthStatus.online
+                    : (res.isUnauthorized
+                        ? HostHealthStatus.unauthorized
+                        : HostHealthStatus.error);
+                final idx = hosts.indexWhere((h) => h.id == host.id);
+                if (idx >= 0) {
+                  hosts[idx] = hosts[idx].copyWith(
+                    status: nextStatus,
+                    latencyMs: res.latencyMs,
+                    lastChecked: DateTime.now(),
+                  );
+                }
+              }
+            } else {
+              final smbRes = await effectiveSmb
+                  .testConnection(p)
+                  .timeout(const Duration(seconds: 3));
+              printerOnlineStatus[p.id] = smbRes.isReachable;
+              printerStatusLabel[p.id] =
+                  smbRes.isReachable ? (smbRes.dialect ?? 'Online') : 'Offline';
+            }
+          } catch (_) {
+            printerOnlineStatus[p.id] = false;
+            printerStatusLabel[p.id] = 'Offline';
+          }
+        }),
+      );
+      if (hosts.isNotEmpty) {
+        await storage.saveHosts(hosts);
+      }
+    } finally {
+      refreshingPrinters = false;
+      notifyListeners();
+    }
   }
 
   Future<void> clearHistory() async {

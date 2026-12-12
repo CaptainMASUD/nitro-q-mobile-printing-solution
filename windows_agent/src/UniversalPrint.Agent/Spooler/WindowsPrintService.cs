@@ -133,6 +133,119 @@ public class WindowsPrintService : IPrintService
         };
     }
 
+    public async Task<JobStatusResponse> GetJobStatusAsync(string printerName, int jobId, CancellationToken ct = default)
+    {
+        if (jobId <= 0)
+        {
+            return new JobStatusResponse
+            {
+                JobId = jobId,
+                Printer = printerName,
+                Status = "Invalid",
+                IsTerminal = true,
+                HasError = true,
+                Message = "Job ID must be positive."
+            };
+        }
+
+        var printers = await GetPrintersAsync(ct);
+        var printer = printers.FirstOrDefault(p =>
+            string.Equals(p.Name, printerName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p.ShareName, printerName, StringComparison.OrdinalIgnoreCase));
+
+        if (printer == null)
+        {
+            return new JobStatusResponse
+            {
+                JobId = jobId,
+                Printer = printerName,
+                Status = "PrinterNotFound",
+                IsTerminal = true,
+                HasError = true,
+                Message = $"Printer '{printerName}' was not found."
+            };
+        }
+
+        var activeJob = FindJobInSpooler(printer.Name, jobId);
+        if (activeJob.HasValue)
+        {
+            var job = activeJob.Value;
+            var (statusLabel, isError, isTerminal) = TranslateJobStatus(job.Status, job.pStatus);
+            return new JobStatusResponse
+            {
+                JobId = jobId,
+                Printer = printer.Name,
+                DocumentName = job.pDocument ?? string.Empty,
+                Status = statusLabel,
+                InSpooler = true,
+                IsTerminal = isTerminal,
+                HasError = isError,
+                PagesPrinted = (int)job.PagesPrinted,
+                TotalPages = (int)job.TotalPages,
+                Message = job.TotalPages > 0
+                    ? $"Job #{jobId}: {statusLabel} ({job.PagesPrinted}/{job.TotalPages} pages)"
+                    : $"Job #{jobId}: {statusLabel}"
+            };
+        }
+
+        // Job is no longer in active queue: check if printer itself is currently reporting an error
+        var printerHasFault =
+            printer.Status.Contains("Offline", StringComparison.OrdinalIgnoreCase) ||
+            printer.Status.Contains("Error", StringComparison.OrdinalIgnoreCase) ||
+            printer.Status.Contains("Paper Out", StringComparison.OrdinalIgnoreCase) ||
+            printer.Status.Contains("Paper Jam", StringComparison.OrdinalIgnoreCase);
+
+        if (printerHasFault)
+        {
+            return new JobStatusResponse
+            {
+                JobId = jobId,
+                Printer = printer.Name,
+                Status = $"Printer {printer.Status}",
+                InSpooler = false,
+                IsTerminal = false,
+                HasError = true,
+                Message = $"Printer '{printer.Name}' reports: {printer.Status}."
+            };
+        }
+
+        return new JobStatusResponse
+        {
+            JobId = jobId,
+            Printer = printer.Name,
+            Status = "Sent to printer",
+            InSpooler = false,
+            IsTerminal = true,
+            HasError = false,
+            Message = $"Job #{jobId} finished spooling on '{printer.Name}'."
+        };
+    }
+
+    public static (string Label, bool HasError, bool IsTerminal) TranslateJobStatus(uint status, string? rawStatus = null)
+    {
+        if ((status & WinSpool.JOB_STATUS_DELETED) != 0 || (status & WinSpool.JOB_STATUS_DELETING) != 0)
+            return ("Cancelled", true, true);
+        if ((status & WinSpool.JOB_STATUS_PAPEROUT) != 0)
+            return ("Paper Out", true, false);
+        if ((status & WinSpool.JOB_STATUS_OFFLINE) != 0)
+            return ("Printer Offline", true, false);
+        if ((status & WinSpool.JOB_STATUS_ERROR) != 0 || (status & WinSpool.JOB_STATUS_BLOCKED_DEVQ) != 0)
+            return ("Printer Error", true, false);
+        if ((status & WinSpool.JOB_STATUS_USER_INTERVENTION) != 0)
+            return ("Needs Attention", true, false);
+        if ((status & WinSpool.JOB_STATUS_PAUSED) != 0)
+            return ("Paused", false, false);
+        if ((status & WinSpool.JOB_STATUS_PRINTED) != 0 || (status & WinSpool.JOB_STATUS_COMPLETE) != 0)
+            return ("Printed", false, true);
+        if ((status & WinSpool.JOB_STATUS_PRINTING) != 0)
+            return ("Printing", false, false);
+        if ((status & WinSpool.JOB_STATUS_SPOOLING) != 0)
+            return ("Spooling", false, false);
+        if (!string.IsNullOrWhiteSpace(rawStatus))
+            return (rawStatus.Trim(), false, false);
+        return ("Queued", false, false);
+    }
+
     public async Task<PrintJobResponse> PrintPdfAsync(
         string printerName,
         string jobName,
@@ -377,9 +490,31 @@ public class WindowsPrintService : IPrintService
     private HashSet<int> GetActiveJobIds(string printerName)
     {
         var jobIds = new HashSet<int>();
+        foreach (var job in EnumeratePrinterJobs(printerName))
+        {
+            jobIds.Add((int)job.JobId);
+        }
+        return jobIds;
+    }
+
+    private WinSpool.JOB_INFO_1? FindJobInSpooler(string printerName, int jobId)
+    {
+        foreach (var job in EnumeratePrinterJobs(printerName))
+        {
+            if ((int)job.JobId == jobId)
+            {
+                return job;
+            }
+        }
+        return null;
+    }
+
+    private List<WinSpool.JOB_INFO_1> EnumeratePrinterJobs(string printerName)
+    {
+        var jobs = new List<WinSpool.JOB_INFO_1>();
         if (!OperatingSystem.IsWindows())
         {
-            return jobIds;
+            return jobs;
         }
 
         try
@@ -403,7 +538,7 @@ public class WindowsPrintService : IPrintService
                                 {
                                     var pJob = IntPtr.Add(pJobs, i * structSize);
                                     var job = Marshal.PtrToStructure<WinSpool.JOB_INFO_1>(pJob);
-                                    jobIds.Add((int)job.JobId);
+                                    jobs.Add(job);
                                 }
                             }
                         }
@@ -424,7 +559,7 @@ public class WindowsPrintService : IPrintService
             _logger.LogDebug(ex, "WinSpool.EnumJobs failed for {Printer}", printerName);
         }
 
-        return jobIds;
+        return jobs;
     }
 
     private string? ResolveSumatraPdfPath()

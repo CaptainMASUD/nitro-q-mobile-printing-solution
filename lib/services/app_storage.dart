@@ -18,6 +18,7 @@ class AppStorage {
   static const _hostsKey = 'hosts.v2';
 
   final bool _inMemory;
+  bool get isInMemory => _inMemory;
   final Map<String, dynamic> _memoryStore = {};
   final SharedPreferencesAsync? _prefs;
   final FlutterSecureStorage _secure = const FlutterSecureStorage(

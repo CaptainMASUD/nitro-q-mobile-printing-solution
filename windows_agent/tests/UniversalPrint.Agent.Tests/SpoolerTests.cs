@@ -136,4 +136,38 @@ public class SpoolerTests
         Assert.False(result.Success);
         Assert.Contains("copies", result.Error, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Theory]
+    [InlineData((uint)WinSpool.JOB_STATUS_PRINTING, "Printing", false, false)]
+    [InlineData((uint)WinSpool.JOB_STATUS_SPOOLING, "Spooling", false, false)]
+    [InlineData((uint)WinSpool.JOB_STATUS_PAUSED, "Paused", false, false)]
+    [InlineData((uint)WinSpool.JOB_STATUS_PAPEROUT, "Paper Out", true, false)]
+    [InlineData((uint)WinSpool.JOB_STATUS_OFFLINE, "Printer Offline", true, false)]
+    [InlineData((uint)WinSpool.JOB_STATUS_ERROR, "Printer Error", true, false)]
+    [InlineData((uint)WinSpool.JOB_STATUS_PRINTED, "Printed", false, true)]
+    [InlineData((uint)WinSpool.JOB_STATUS_DELETED, "Cancelled", true, true)]
+    public void TranslateJobStatus_MapsWinSpoolBitsAccurately(
+        uint statusBits, string expectedLabel, bool expectedError, bool expectedTerminal)
+    {
+        var (label, hasError, isTerminal) = WindowsPrintService.TranslateJobStatus(statusBits);
+
+        Assert.Equal(expectedLabel, label);
+        Assert.Equal(expectedError, hasError);
+        Assert.Equal(expectedTerminal, isTerminal);
+    }
+
+    [Fact]
+    public async Task GetJobStatusAsync_ReturnsTerminalErrorForInvalidIdOrMissingPrinter()
+    {
+        var service = new WindowsPrintService(_options, NullLogger<WindowsPrintService>.Instance);
+
+        var badId = await service.GetJobStatusAsync("AnyPrinter", 0);
+        Assert.True(badId.HasError);
+        Assert.True(badId.IsTerminal);
+
+        var missing = await service.GetJobStatusAsync("NonExistent_Printer_999", 42);
+        Assert.Equal("PrinterNotFound", missing.Status);
+        Assert.True(missing.HasError);
+        Assert.True(missing.IsTerminal);
+    }
 }

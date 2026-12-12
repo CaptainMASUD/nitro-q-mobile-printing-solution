@@ -17,6 +17,19 @@ class PrintRecord {
   final String status;
   final String details;
 
+  PrintRecord copyWith({
+    String? status,
+    String? details,
+  }) =>
+      PrintRecord(
+        id: id,
+        fileName: fileName,
+        destination: destination,
+        date: date,
+        status: status ?? this.status,
+        details: details ?? this.details,
+      );
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'fileName': fileName,

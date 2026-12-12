@@ -129,6 +129,17 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
     await _pairViaCameraQr();
   }
 
+  Future<void> _refreshAllHosts() async {
+    final snapshot = List<PrintHost>.from(widget.controller.hosts);
+    if (snapshot.isEmpty) {
+      await _discoverHosts();
+      return;
+    }
+    for (final host in snapshot) {
+      await _testHostHealth(host);
+    }
+  }
+
   Future<void> _testHostHealth(PrintHost host) async {
     setState(() => _busyHosts[host.id] = true);
     try {
@@ -536,9 +547,12 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
-        children: [
+      body: RefreshIndicator(
+        onRefresh: _refreshAllHosts,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+          children: [
           SectionHeader(
             'CONNECTED PCs (${hosts.length})',
             trailing: TextButton.icon(
@@ -587,6 +601,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
           else
             for (final host in hosts) _buildHostCard(host, colors, theme),
         ],
+        ),
       ),
     );
   }

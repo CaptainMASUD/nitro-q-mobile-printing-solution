@@ -6,6 +6,7 @@ public interface IPrintService
 {
     Task<List<PrinterInfo>> GetPrintersAsync(CancellationToken ct = default);
     Task<PrinterStatusResponse> GetPrinterStatusAsync(string printerName, CancellationToken ct = default);
+    Task<JobStatusResponse> GetJobStatusAsync(string printerName, int jobId, CancellationToken ct = default);
     Task<PrintJobResponse> PrintPdfAsync(
         string printerName,
         string jobName,

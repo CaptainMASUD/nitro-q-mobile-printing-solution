@@ -205,6 +205,54 @@ app.MapGet("/status", async (HttpContext ctx, string? printer, ITokenVault vault
     return Results.Ok(status);
 });
 
+// GET /jobs/{jobId} - Live spooler job progress for paired mobile clients
+app.MapGet("/jobs/{jobId:int}", async (HttpContext ctx, int jobId, string? printer, ITokenVault vault, IPrintService printService) =>
+{
+    if (!AuthenticateRequest(ctx, vault, out _))
+    {
+        return Results.Json(new { error = "Unauthorized: invalid or missing device auth token" }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var effectivePrinter = printer?.Trim();
+    var docName = string.Empty;
+    try
+    {
+        var historyFile = Path.Combine(agentOptions.GetDataPath(), AgentConstants.PrintHistoryFileName);
+        if (File.Exists(historyFile))
+        {
+            var existingJson = File.ReadAllText(historyFile);
+            var jobs = System.Text.Json.JsonSerializer.Deserialize<List<PrintJobRecord>>(existingJson) ?? [];
+            var match = jobs.FirstOrDefault(j => j.JobId == jobId &&
+                (string.IsNullOrWhiteSpace(effectivePrinter) ||
+                 string.Equals(j.PrinterName, effectivePrinter, StringComparison.OrdinalIgnoreCase)));
+            if (match != null)
+            {
+                if (string.IsNullOrWhiteSpace(effectivePrinter))
+                {
+                    effectivePrinter = match.PrinterName;
+                }
+                docName = match.DocumentName;
+            }
+        }
+    }
+    catch
+    {
+    }
+
+    if (string.IsNullOrWhiteSpace(effectivePrinter))
+    {
+        return Results.NotFound(new { error = $"Printer for job #{jobId} could not be determined." });
+    }
+
+    var jobStatus = await printService.GetJobStatusAsync(effectivePrinter, jobId, ctx.RequestAborted);
+    if (string.IsNullOrWhiteSpace(jobStatus.DocumentName) && !string.IsNullOrWhiteSpace(docName))
+    {
+        jobStatus.DocumentName = docName;
+    }
+
+    return Results.Ok(jobStatus);
+});
+
 // POST /print
 app.MapPost("/print", async (
     HttpContext ctx,

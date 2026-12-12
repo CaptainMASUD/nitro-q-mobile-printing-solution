@@ -159,3 +159,36 @@ public class ErrorResponse
     [JsonPropertyName("error")]
     public string Error { get; set; } = string.Empty;
 }
+
+public class JobStatusResponse
+{
+    [JsonPropertyName("jobId")]
+    public int JobId { get; set; }
+
+    [JsonPropertyName("printer")]
+    public string Printer { get; set; } = string.Empty;
+
+    [JsonPropertyName("documentName")]
+    public string DocumentName { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "Unknown";
+
+    [JsonPropertyName("inSpooler")]
+    public bool InSpooler { get; set; }
+
+    [JsonPropertyName("isTerminal")]
+    public bool IsTerminal { get; set; }
+
+    [JsonPropertyName("hasError")]
+    public bool HasError { get; set; }
+
+    [JsonPropertyName("pagesPrinted")]
+    public int PagesPrinted { get; set; }
+
+    [JsonPropertyName("totalPages")]
+    public int TotalPages { get; set; }
+
+    [JsonPropertyName("message")]
+    public string Message { get; set; } = string.Empty;
+}

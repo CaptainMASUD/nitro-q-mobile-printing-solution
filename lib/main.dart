@@ -118,6 +118,8 @@ class _PrintShellState extends State<PrintShell> {
   StreamSubscription<dynamic>? _deepLinkSub;
   StreamSubscription<List<SharedFilePayload>>? _shareSub;
   List<SharedFilePayload>? _pendingSharedPayloads;
+  bool _disposed = false;
+  bool _didInitialStatusProbe = false;
   final DocumentService documents = DocumentService();
   final IppService ipp = IppService();
   final DiscoveryService discovery = DiscoveryService();
@@ -130,6 +132,56 @@ class _PrintShellState extends State<PrintShell> {
     widget.controller.addListener(_onControllerUpdate);
     _initDeepLinks();
     _initShareIntents();
+    _maybeScheduleInitialStatusRefresh();
+  }
+
+  void _maybeScheduleInitialStatusRefresh() {
+    if (_didInitialStatusProbe ||
+        widget.controller.storage.isInMemory ||
+        !widget.controller.loaded ||
+        widget.controller.printers.isEmpty) {
+      return;
+    }
+    _didInitialStatusProbe = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_disposed) {
+        _refreshPrintersStatus();
+      }
+    });
+  }
+
+  Future<void> _refreshPrintersStatus() async {
+    await widget.controller.refreshPrinterStatuses(
+      connector: smb.connector,
+      ipp: ipp,
+      smb: smb,
+    );
+  }
+
+  Future<void> _trackWindowsJob(
+    String recordId,
+    PrinterDevice printer,
+    int jobId,
+  ) async {
+    for (var attempt = 0; attempt < 6; attempt++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (_disposed || !mounted) return;
+      final status = await smb.connector.getJobStatus(
+        printer,
+        jobId,
+        authToken: printer.authToken,
+      );
+      if (status == null || _disposed || !mounted) return;
+      await widget.controller.updateRecord(
+        recordId,
+        status: status.status,
+        details: status.message.isNotEmpty ? status.message : null,
+      );
+      if (status.hasError) {
+        _notice('${printer.name}: ${status.message}');
+      }
+      if (status.isTerminal) break;
+    }
   }
 
   void _initDeepLinks() {
@@ -264,6 +316,7 @@ class _PrintShellState extends State<PrintShell> {
   void _onControllerUpdate() {
     if (!mounted) return;
     setState(() {});
+    _maybeScheduleInitialStatusRefresh();
     final pendingShare = _pendingSharedPayloads;
     if (widget.controller.loaded && pendingShare != null) {
       _pendingSharedPayloads = null;
@@ -275,6 +328,7 @@ class _PrintShellState extends State<PrintShell> {
 
   @override
   void dispose() {
+    _disposed = true;
     _deepLinkSub?.cancel();
     _shareSub?.cancel();
     widget.controller.removeListener(_onControllerUpdate);
@@ -564,7 +618,7 @@ class _PrintShellState extends State<PrintShell> {
       }
       final bool verified = result['verified'] == true;
       final jobId = result['jobId'];
-      await _history(
+      final recordId = await _history(
         doc.name,
         effective.name,
         verified ? 'Accepted by spooler' : 'Submitted (Unverified)',
@@ -573,6 +627,9 @@ class _PrintShellState extends State<PrintShell> {
                 ? 'Job #$jobId accepted (${options.summary}); printing in progress.'
                 : 'Submitted to Windows (${options.summary}); spooler job unverified.'),
       );
+      if (verified && jobId is int && jobId > 0 && effective.useConnector) {
+        unawaited(_trackWindowsJob(recordId, effective, jobId));
+      }
       _notice(verified
           ? 'Print job accepted by ${effective.name}.'
           : 'Print submitted to ${effective.name} (spooler unverified).');
@@ -624,7 +681,7 @@ class _PrintShellState extends State<PrintShell> {
         }
         final bool verified = result['verified'] == true;
         final jobId = result['jobId'];
-        await _history(
+        final recordId = await _history(
           'Test Page',
           effective.name,
           verified ? 'Accepted by spooler' : 'Submitted (Unverified)',
@@ -633,6 +690,9 @@ class _PrintShellState extends State<PrintShell> {
                   ? 'Job #$jobId accepted by Windows spooler for ${effective.name}.'
                   : 'Test page rendered and submitted via Windows driver; spooler unverified.'),
         );
+        if (verified && jobId is int && jobId > 0 && effective.useConnector) {
+          unawaited(_trackWindowsJob(recordId, effective, jobId));
+        }
         _notice(verified
             ? 'Test page accepted by ${device.name}.'
             : 'Test page submitted to ${device.name} (spooler unverified).');
@@ -645,15 +705,23 @@ class _PrintShellState extends State<PrintShell> {
     }
   }
 
-  Future<void> _history(String file, String destination, String status, String details) =>
-      widget.controller.addRecord(PrintRecord(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        fileName: file,
-        destination: destination,
-        date: DateTime.now(),
-        status: status,
-        details: details,
-      ));
+  Future<String> _history(
+    String file,
+    String destination,
+    String status,
+    String details,
+  ) async {
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    await widget.controller.addRecord(PrintRecord(
+      id: id,
+      fileName: file,
+      destination: destination,
+      date: DateTime.now(),
+      status: status,
+      details: details,
+    ));
+    return id;
+  }
 
   void _showPrintOptions() {
     if (selected == null) {
@@ -1319,9 +1387,12 @@ class _PrintShellState extends State<PrintShell> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding = screenWidth < 360 ? 14.0 : (screenWidth < 400 ? 18.0 : 20.0);
 
-    return ListView(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 24),
-      children: [
+    return RefreshIndicator(
+      onRefresh: _refreshPrintersStatus,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 24),
+        children: [
         // 1. Hero Card: "Print anywhere on your network"
         _buildHeroBanner(isDark),
         const SizedBox(height: 22),
@@ -1486,6 +1557,7 @@ class _PrintShellState extends State<PrintShell> {
         // 5. Print Documents Banner Card
         _buildPrintDocumentsBanner(isDark, colors),
       ],
+      ),
     );
   }
 
@@ -1714,6 +1786,13 @@ class _PrintShellState extends State<PrintShell> {
   Widget _buildRecentPrinterCard(PrinterDevice p, bool isDark, ColorScheme colors) {
     final isDefault = p.id == widget.controller.defaultPrinterId;
 
+    final isOnline = widget.controller.printerOnlineStatus[p.id];
+    final statusColor = switch (isOnline) {
+      true => const Color(0xFF16A34A),
+      false => colors.error,
+      null => colors.outline.withValues(alpha: 0.45),
+    };
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1771,12 +1850,15 @@ class _PrintShellState extends State<PrintShell> {
                     const SizedBox(height: 2),
                     Row(
                       children: [
-                        Icon(
-                          p.isIpp ? Icons.wifi_rounded : Icons.lan_outlined,
-                          size: 12,
-                          color: colors.onSurfaceVariant,
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 5),
                         Expanded(
                           child: Text(
                             p.isIpp ? 'IPP (Network)' : 'Windows SMB',
@@ -2306,9 +2388,12 @@ class _PrintShellState extends State<PrintShell> {
     final isDark = theme.brightness == Brightness.dark;
     final saved = widget.controller.printers;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-      children: [
+    return RefreshIndicator(
+      onRefresh: _refreshPrintersStatus,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        children: [
         // Clean Title Row
         Row(
           children: [
@@ -2571,6 +2656,7 @@ class _PrintShellState extends State<PrintShell> {
           ],
         ],
       ],
+      ),
     );
   }
 
@@ -2652,6 +2738,8 @@ class _PrintShellState extends State<PrintShell> {
   Widget _buildSavedPrinterCard(PrinterDevice p, bool isDark, ColorScheme colors) {
     final isDefault = p.id == widget.controller.defaultPrinterId;
     final linkedHost = p.hostId != null ? widget.controller.getHost(p.hostId!) : null;
+    final isOnline = widget.controller.printerOnlineStatus[p.id];
+    final statusLabel = widget.controller.printerStatusLabel[p.id];
     final sourceLabel = p.isIpp
         ? 'Wi-Fi • ${p.host}'
         : (linkedHost != null ? '${linkedHost.name} • ${p.host}' : 'Windows PC • ${p.host}');
@@ -2754,6 +2842,37 @@ class _PrintShellState extends State<PrintShell> {
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.success,
                                     ),
+                                  ),
+                                ),
+                              if (isOnline != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: (isOnline ? AppColors.success : colors.error)
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: isOnline ? AppColors.success : colors.error,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        isOnline ? (statusLabel?.isNotEmpty == true ? statusLabel! : 'Online') : 'Offline',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: isOnline ? AppColors.success : colors.error,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               Text(
