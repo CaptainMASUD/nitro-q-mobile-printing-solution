@@ -6,6 +6,7 @@ import '../services/app_controller.dart';
 import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
+import '../widgets/app_action_menu.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
@@ -697,8 +698,33 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_vert_rounded, color: colors.onSurfaceVariant),
+              const SizedBox(width: 6),
+              AppActionMenuButton<String>(
+                menuTitle: host.name,
+                menuSubtitle: '${host.host}:${host.port}',
+                menuIcon: Icons.desktop_windows_rounded,
+                menuAccent: statusColor,
+                items: const [
+                  AppActionMenuItem<String>(
+                    value: 'edit',
+                    label: 'Edit Host',
+                    icon: Icons.tune_rounded,
+                    iconColor: AppColors.windowsBlue,
+                  ),
+                  AppActionMenuItem<String>(
+                    value: 'pair',
+                    label: 'Pair with Code',
+                    icon: Icons.key_rounded,
+                    iconColor: AppColors.brand,
+                  ),
+                  AppActionMenuItem<String>(
+                    value: 'delete',
+                    label: 'Remove Host',
+                    icon: Icons.delete_outline_rounded,
+                    isDestructive: true,
+                    showDividerBefore: true,
+                  ),
+                ],
                 onSelected: (val) {
                   if (val == 'edit') {
                     _editHostDialog(current: host);
@@ -708,38 +734,6 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                     _deleteHost(host);
                   }
                 },
-                itemBuilder: (ctx) => [
-                  const PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit_outlined, size: 18),
-                        SizedBox(width: 10),
-                        Text('Edit Host'),
-                      ],
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'pair',
-                    child: Row(
-                      children: [
-                        Icon(Icons.key_rounded, size: 18),
-                        SizedBox(width: 10),
-                        Text('Pair with Code'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline_rounded, size: 18, color: colors.error),
-                        const SizedBox(width: 10),
-                        Text('Remove Host', style: TextStyle(color: colors.error)),
-                      ],
-                    ),
-                  ),
-                ],
               ),
             ],
           ),

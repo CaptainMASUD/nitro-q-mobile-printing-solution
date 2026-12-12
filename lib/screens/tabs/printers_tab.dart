@@ -4,6 +4,7 @@ import '../../models/printer_device.dart';
 import '../../services/app_controller.dart';
 import '../../services/document_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_action_menu.dart';
 import '../../widgets/app_loaders.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
@@ -143,7 +144,6 @@ class PrintersTab extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
-
           Row(
             children: [
               Expanded(
@@ -192,7 +192,6 @@ class PrintersTab extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-
           Material(
             color: Colors.transparent,
             child: Ink(
@@ -272,8 +271,7 @@ class PrintersTab extends StatelessWidget {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color:
-                              _brand.withValues(alpha: isDark ? 0.22 : 0.1),
+                          color: _brand.withValues(alpha: isDark ? 0.22 : 0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
@@ -292,7 +290,6 @@ class PrintersTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 22),
-
           SectionHeader('SAVED PRINTERS (${saved.length})'),
           if (saved.isEmpty)
             HeroEmptyState(
@@ -301,7 +298,8 @@ class PrintersTab extends StatelessWidget {
               badgeColor: AppColors.windowsBlue,
               color: _brand,
               title: 'No printers added yet',
-              subtitle: 'Scan your PC QR code or search Wi-Fi to add a printer.',
+              subtitle:
+                  'Scan your PC QR code or search Wi-Fi to add a printer.',
               action: Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -386,8 +384,7 @@ class PrintersTab extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(18),
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
               child: Column(
                 children: [
                   Container(
@@ -480,8 +477,7 @@ class PrintersTab extends StatelessWidget {
         children: [
           Material(
             color: Colors.transparent,
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(22)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
             child: InkWell(
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(22)),
@@ -632,13 +628,17 @@ class PrintersTab extends StatelessWidget {
                         size: 22,
                       ),
                     ),
-                    PopupMenuButton<String>(
+                    AppActionMenuButton<String>(
                       tooltip: 'More options',
-                      icon: Icon(
-                        Icons.more_vert_rounded,
-                        color: colors.onSurfaceVariant,
-                        size: 20,
-                      ),
+                      menuTitle: p.name,
+                      menuSubtitle: p.isIpp
+                          ? 'IPP • ${p.host}:${p.port}'
+                          : 'Windows • ${p.host}',
+                      menuIcon: p.isIpp
+                          ? Icons.wifi_rounded
+                          : Icons.print_rounded,
+                      menuAccent: p.isIpp ? _brand : AppColors.windowsBlue,
+                      items: buildPrinterMenuItems(isDefault: isDefault),
                       onSelected: (choice) {
                         switch (choice) {
                           case 'default':
@@ -655,65 +655,12 @@ class PrintersTab extends StatelessWidget {
                             break;
                         }
                       },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'default',
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.check_circle_outline_rounded,
-                                size: 18,
-                              ),
-                              SizedBox(width: 10),
-                              Text('Set as default'),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'edit',
-                          child: Row(
-                            children: [
-                              Icon(Icons.edit_outlined, size: 18),
-                              SizedBox(width: 10),
-                              Text('Edit printer'),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'test_page',
-                          child: Row(
-                            children: [
-                              Icon(Icons.print_outlined, size: 18),
-                              SizedBox(width: 10),
-                              Text('Print test page'),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.delete_outline_rounded,
-                                size: 18,
-                                color: colors.error,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Remove printer',
-                                style: TextStyle(color: colors.error),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
                     ),
                   ],
                 ),
               ),
             ),
           ),
-
           Divider(
             height: 1,
             thickness: 1,
@@ -721,7 +668,6 @@ class PrintersTab extends StatelessWidget {
                 ? Colors.white.withValues(alpha: 0.06)
                 : const Color(0xFFF1F5F9),
           ),
-
           Padding(
             padding: const EdgeInsets.all(12),
             child: Column(

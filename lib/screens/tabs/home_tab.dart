@@ -3,6 +3,7 @@ import '../../models/printer_device.dart';
 import '../../services/app_controller.dart';
 import '../../services/document_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_action_menu.dart';
 import '../../widgets/app_transitions.dart';
 
 const _brand = AppColors.brand;
@@ -66,15 +67,18 @@ class HomeTab extends StatelessWidget {
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Text(
-                'Quick Actions',
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 18,
-                  letterSpacing: -0.3,
+              const Flexible(
+                child: Text(
+                  'Quick Actions',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                    letterSpacing: -0.3,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -83,6 +87,7 @@ class HomeTab extends StatelessWidget {
                   'Get started quickly',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
@@ -617,15 +622,15 @@ class HomeTab extends StatelessWidget {
                     ),
                   ),
                 ),
-              const SizedBox(width: 2),
-              PopupMenuButton<String>(
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: Icon(
-                  Icons.more_vert_rounded,
-                  size: 20,
-                  color: colors.onSurfaceVariant,
-                ),
+              const SizedBox(width: 5),
+              AppActionMenuButton<String>(
+                compact: true,
+                menuTitle: p.name,
+                menuSubtitle:
+                    p.isIpp ? 'IPP • ${p.host}:${p.port}' : 'Windows • ${p.host}',
+                menuIcon: p.isIpp ? Icons.wifi_rounded : Icons.print_rounded,
+                menuAccent: p.isIpp ? _brand : AppColors.windowsBlue,
+                items: buildPrinterMenuItems(isDefault: isDefault),
                 onSelected: (action) {
                   switch (action) {
                     case 'default':
@@ -642,55 +647,6 @@ class HomeTab extends StatelessWidget {
                       break;
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'default',
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle_outline_rounded, size: 18),
-                        SizedBox(width: 10),
-                        Text('Set as default'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit_outlined, size: 18),
-                        SizedBox(width: 10),
-                        Text('Edit settings'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'test_page',
-                    child: Row(
-                      children: [
-                        Icon(Icons.receipt_long_outlined, size: 18),
-                        SizedBox(width: 10),
-                        Text('Print test page'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.delete_outline_rounded,
-                          size: 18,
-                          color: Colors.red,
-                        ),
-                        SizedBox(width: 10),
-                        Text(
-                          'Remove printer',
-                          style: TextStyle(color: Colors.red),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
               ),
             ],
           ),
