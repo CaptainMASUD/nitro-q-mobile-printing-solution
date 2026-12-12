@@ -126,7 +126,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Add Print Host'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -240));
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -240));
     await tester.pumpAndSettle();
     expect(find.text('Port (Default: 9123)'), findsOneWidget);
     expect(find.text('Save Host'), findsOneWidget);

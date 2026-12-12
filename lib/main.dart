@@ -18,6 +18,7 @@ import 'services/smb_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/host_pairing_helper.dart';
 import 'widgets/app_loaders.dart';
+import 'widgets/app_transitions.dart';
 import 'widgets/app_ui_kit.dart';
 import 'widgets/feature_card.dart';
 
@@ -210,13 +211,11 @@ class _PrintShellState extends State<PrintShell> {
 
 
   void _openPrintHosts({PrintHost? initialBrowseHost}) {
-    Navigator.push(
+    AppRoute.push<void>(
       context,
-      MaterialPageRoute(
-        builder: (_) => PrintHostsScreen(
-          controller: widget.controller,
-          initialBrowseHost: initialBrowseHost,
-        ),
+      PrintHostsScreen(
+        controller: widget.controller,
+        initialBrowseHost: initialBrowseHost,
       ),
     );
   }
@@ -571,6 +570,7 @@ class _PrintShellState extends State<PrintShell> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      sheetAnimationStyle: AppModal.sheetAnimationStyle,
       builder: (sheetContext) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -772,7 +772,7 @@ class _PrintShellState extends State<PrintShell> {
       if (device.isIpp) {
         final capability = await ipp.probe(device);
         if (!mounted) return;
-        await showDialog<void>(
+        await AppModal.showSmoothDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
@@ -871,7 +871,7 @@ class _PrintShellState extends State<PrintShell> {
         final headline = lines.isNotEmpty ? lines[0] : (result.isReachable ? 'Connection Verified' : 'Connection Failed');
         final note = lines.firstWhere((l) => l.startsWith('Note:'), orElse: () => '');
 
-        await showDialog<void>(
+        await AppModal.showSmoothDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
@@ -1077,13 +1077,11 @@ class _PrintShellState extends State<PrintShell> {
   }
 
   Future<void> _editPrinter({PrinterDevice? current}) async {
-    final saved = await Navigator.push<bool>(
+    final saved = await AppRoute.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => EditIppPrinterScreen(
-          controller: widget.controller,
-          current: current,
-        ),
+      EditIppPrinterScreen(
+        controller: widget.controller,
+        current: current,
       ),
     );
     if (saved == true && mounted) {
@@ -1094,13 +1092,11 @@ class _PrintShellState extends State<PrintShell> {
   }
 
   Future<void> _editWindowsPrinter({PrinterDevice? current}) async {
-    final saved = await Navigator.push<bool>(
+    final saved = await AppRoute.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => EditWindowsPrinterScreen(
-          controller: widget.controller,
-          current: current,
-        ),
+      EditWindowsPrinterScreen(
+        controller: widget.controller,
+        current: current,
       ),
     );
     if (saved == true && mounted) {
@@ -1112,7 +1108,7 @@ class _PrintShellState extends State<PrintShell> {
 
   Future<void> _deletePrinter(PrinterDevice p) async {
     final colors = Theme.of(context).colorScheme;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppModal.showSmoothDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -1306,14 +1302,19 @@ class _PrintShellState extends State<PrintShell> {
         ],
       ),
       body: SafeArea(
-        child: IndexedStack(
-          index: tab,
-          children: [
-            _home(),
-            _printers(),
-            _historyPage(),
-            _settings(),
-          ],
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 165),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: RepaintBoundary(
+            key: ValueKey<int>(tab),
+            child: switch (tab) {
+              0 => _home(),
+              1 => _printers(),
+              2 => _historyPage(),
+              _ => _settings(),
+            },
+          ),
         ),
       ),
       bottomNavigationBar: NavigationBar(
@@ -1625,43 +1626,40 @@ class _PrintShellState extends State<PrintShell> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: busy ? null : _pickFile,
-                          borderRadius: BorderRadius.circular(24),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8.5),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(24),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.12),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.add_rounded, size: 16, color: Color(0xFF154EE5)),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    'Choose Document',
-                                    style: TextStyle(
-                                      color: Color(0xFF154EE5),
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 12.5,
+                      TappableScale(
+                        scale: 0.96,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: busy ? null : _pickFile,
+                            borderRadius: BorderRadius.circular(24),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8.5),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: AppColors.subtleShadows(false),
+                              ),
+                              child: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.add_rounded, size: 16, color: Color(0xFF154EE5)),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Choose Document',
+                                      style: TextStyle(
+                                        color: Color(0xFF154EE5),
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                      ),
                                     ),
-                                  ),
-                                  SizedBox(width: 6),
-                                  Icon(Icons.chevron_right_rounded, size: 16, color: Color(0xFF154EE5)),
-                                ],
+                                    SizedBox(width: 6),
+                                    Icon(Icons.chevron_right_rounded, size: 16, color: Color(0xFF154EE5)),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1687,28 +1685,23 @@ class _PrintShellState extends State<PrintShell> {
     required bool isDark,
     required ColorScheme colors,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 128),
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131926) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+    return TappableScale(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 128),
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+            decoration: BoxDecoration(
+              color: AppColors.cardFill(isDark),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: AppColors.cardBorder(isDark),
               ),
-            ],
-          ),
+              boxShadow: AppColors.subtleShadows(isDark),
+            ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -1755,6 +1748,7 @@ class _PrintShellState extends State<PrintShell> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -2179,6 +2173,7 @@ class _PrintShellState extends State<PrintShell> {
 
     showModalBottomSheet(
       context: context,
+      sheetAnimationStyle: AppModal.sheetAnimationStyle,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -2629,25 +2624,20 @@ class _PrintShellState extends State<PrintShell> {
     required bool isDark,
     required ColorScheme colors,
   }) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(18),
-      child: Ink(
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF151C2C) : Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
-            width: 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.03),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+    return TappableScale(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF151C2C) : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0),
+              width: 1,
             ),
-          ],
-        ),
+            boxShadow: AppColors.subtleShadows(isDark),
+          ),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(18),
@@ -2695,6 +2685,7 @@ class _PrintShellState extends State<PrintShell> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -3018,7 +3009,7 @@ class _PrintShellState extends State<PrintShell> {
             if (records.isNotEmpty)
               OutlinedButton.icon(
                 onPressed: () async {
-                  final confirm = await showDialog<bool>(
+                  final confirm = await AppModal.showSmoothDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -3364,9 +3355,10 @@ class _HeroPrinterIllustration extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 135,
-      height: 140,
+    return RepaintBoundary(
+      child: SizedBox(
+        width: 135,
+        height: 140,
       child: Stack(
         clipBehavior: Clip.none,
         alignment: Alignment.center,
@@ -3554,6 +3546,7 @@ class _HeroPrinterIllustration extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }

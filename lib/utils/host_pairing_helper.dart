@@ -6,6 +6,7 @@ import '../services/app_controller.dart';
 import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
 
 class HostPairingHelper {
@@ -18,10 +19,9 @@ class HostPairingHelper {
     required AppController controller,
     WindowsConnectorService connector = const WindowsConnectorService(),
   }) async {
-    final scanResult = await Navigator.of(context).push<QrScanResult>(
-      MaterialPageRoute(
-        builder: (_) => const QrScannerScreen(),
-      ),
+    final scanResult = await AppRoute.push<QrScanResult>(
+      context,
+      const QrScannerScreen(),
     );
 
     if (scanResult == null || !context.mounted) return null;
@@ -295,7 +295,7 @@ class HostPairingHelper {
     var pairing = false;
     String statusError = '';
 
-    final result = await showDialog<PrintHost>(
+    final result = await AppModal.showSmoothDialog<PrintHost>(
       context: context,
       barrierDismissible: false,
       builder: (dlgCtx) => StatefulBuilder(
@@ -461,6 +461,7 @@ class HostPairingHelper {
               ],
             ),
             content: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -553,11 +554,9 @@ class HostPairingHelper {
                         onPressed: pairing
                             ? null
                             : () async {
-                                final scan = await Navigator.of(ctx)
-                                    .push<QrScanResult>(
-                                  MaterialPageRoute(
-                                    builder: (_) => const QrScannerScreen(),
-                                  ),
+                                final scan = await AppRoute.push<QrScanResult>(
+                                  ctx,
+                                  const QrScannerScreen(),
                                 );
                                 if (scan?.rawPayload != null && ctx.mounted) {
                                   linkCtrl.text = scan!.rawPayload!;
@@ -697,7 +696,7 @@ class HostPairingHelper {
   }) async {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppModal.showSmoothDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),

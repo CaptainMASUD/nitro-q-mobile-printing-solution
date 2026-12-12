@@ -6,6 +6,7 @@ import 'package:universal_print/services/app_controller.dart';
 import 'package:universal_print/services/app_storage.dart';
 import 'package:universal_print/theme/app_theme.dart';
 import 'package:universal_print/widgets/app_loaders.dart';
+import 'package:universal_print/widgets/app_transitions.dart';
 import 'package:universal_print/widgets/app_ui_kit.dart';
 
 void main() {
@@ -141,6 +142,74 @@ void main() {
     expect(find.text('1 Saved Printer Ready'), findsOneWidget);
     expect(find.text('Default printer: HP LaserJet Pro M12a'), findsOneWidget);
     expect(find.text('No Windows Host Paired'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AppRoute, AppModal, TappableScale, and runAfterTransition settle smoothly', (tester) async {
+    var postTransitionFired = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Column(
+              children: [
+                TappableScale(
+                  child: TextButton(
+                    onPressed: () {
+                      AppRoute.push<void>(
+                        context,
+                        Builder(
+                          builder: (innerCtx) {
+                            runAfterTransition(innerCtx, () {
+                              postTransitionFired = true;
+                            });
+                            return Scaffold(
+                              appBar: AppBar(title: const Text('Second Page')),
+                              body: TextButton(
+                                onPressed: () => AppModal.showSmoothDialog<void>(
+                                  context: innerCtx,
+                                  builder: (dCtx) => AlertDialog(
+                                    title: const Text('Smooth Modal'),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(dCtx),
+                                        child: const Text('Close'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                child: const Text('Open Modal'),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                    child: const Text('Open Route'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open Route'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Second Page'), findsOneWidget);
+    expect(postTransitionFired, isTrue);
+
+    await tester.tap(find.text('Open Modal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Smooth Modal'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Smooth Modal'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

@@ -5,6 +5,7 @@ import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
 
 /// Full-screen form for adding or editing a Windows Print Host, matching the
@@ -53,7 +54,7 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
     _tokenCtrl = TextEditingController(text: h?.authToken ?? '');
     _fingerprintCtrl = TextEditingController(text: h?.certificateSha256 ?? '');
     _secure = h?.secure ?? true;
-    _loadTokenIfMissing();
+    runAfterTransition(context, _loadTokenIfMissing);
   }
 
   Future<void> _loadTokenIfMissing() async {
@@ -196,22 +197,28 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
       appBar: AppBar(
         toolbarHeight: 64,
         titleSpacing: 0,
-        title: BrandedAppBarTitle(
-          icon: Icons.dns_rounded,
-          title: isEdit ? 'Edit Print Host' : 'Add Print Host',
-          subtitle: 'Windows PC Connection',
-          gradient: const [AppColors.windowsBlue, AppColors.windowsSky],
+        title: RepaintBoundary(
+          child: BrandedAppBarTitle(
+            icon: Icons.dns_rounded,
+            title: isEdit ? 'Edit Print Host' : 'Add Print Host',
+            subtitle: 'Windows PC Connection',
+            gradient: const [AppColors.windowsBlue, AppColors.windowsSky],
+          ),
         ),
       ),
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
-              child: Form(
-                key: _formKey,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                  children: [
+              child: RepaintBoundary(
+                child: Form(
+                  key: _formKey,
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                     // Quick Pairing Card (fills fields automatically)
                     AppSurfaceCard(
                       padding: const EdgeInsets.all(14),
@@ -419,25 +426,34 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                               value: _secure,
                               onChanged: (value) => setState(() => _secure = value),
                             ),
-                            if (_secure) ...[
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                controller: _fingerprintCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Certificate SHA-256 fingerprint',
-                                  hintText: '64-character fingerprint from PC',
-                                  prefixIcon: Icon(Icons.fingerprint_rounded),
-                                ),
-                                validator: (value) {
-                                  if (!_secure) return null;
-                                  final normalized = WindowsConnectorService
-                                      .normalizeCertificateFingerprint(value ?? '');
-                                  return normalized.length == 64
-                                      ? null
-                                      : 'Enter 64-character SHA-256 fingerprint';
-                                },
-                              ),
-                            ],
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.topCenter,
+                              child: !_secure
+                                  ? const SizedBox(width: double.infinity)
+                                  : Column(
+                                      children: [
+                                        const SizedBox(height: 12),
+                                        TextFormField(
+                                          controller: _fingerprintCtrl,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Certificate SHA-256 fingerprint',
+                                            hintText: '64-character fingerprint from PC',
+                                            prefixIcon: Icon(Icons.fingerprint_rounded),
+                                          ),
+                                          validator: (value) {
+                                            if (!_secure) return null;
+                                            final normalized = WindowsConnectorService
+                                                .normalizeCertificateFingerprint(value ?? '');
+                                            return normalized.length == 64
+                                                ? null
+                                                : 'Enter 64-character SHA-256 fingerprint';
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                            ),
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _tokenCtrl,
@@ -534,60 +550,64 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                     ],
                   ],
                 ),
+                ),
+              ),
               ),
             ),
 
             // Fixed Bottom Action Bar (matching Add/Edit Printer screens)
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F1523) : Colors.white,
-                border: Border(
-                  top: BorderSide(color: AppColors.cardBorder(isDark)),
+            RepaintBoundary(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F1523) : Colors.white,
+                  border: Border(
+                    top: BorderSide(color: AppColors.cardBorder(isDark)),
+                  ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
                         ),
-                      ),
-                      child: const Text(
-                        'Cancel',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        child: const Text(
+                          'Cancel',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _saveHost,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.brand,
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: _saving ? null : _saveHost,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.brand,
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          elevation: 0,
                         ),
-                        elevation: 2,
-                      ),
-                      child: _saving
-                          ? const InlineSpinner(size: 20, color: Colors.white)
-                          : Text(
-                              isEdit ? 'Save Changes' : 'Save Host',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
+                        child: _saving
+                            ? const InlineSpinner(size: 20, color: Colors.white)
+                            : Text(
+                                isEdit ? 'Save Changes' : 'Save Host',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
                               ),
-                            ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

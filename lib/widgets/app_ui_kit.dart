@@ -76,13 +76,7 @@ class AppSurfaceCard extends StatelessWidget {
         border: Border.all(
           color: borderColor ?? AppColors.cardBorder(isDark),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cardShadow(isDark),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: AppColors.subtleShadows(isDark),
       ),
       child: child,
     );

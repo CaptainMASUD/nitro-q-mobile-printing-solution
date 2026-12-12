@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_transitions.dart';
 
 /// Shared color palette and surface tokens for Universal Print.
 abstract final class AppColors {
@@ -31,8 +32,29 @@ abstract final class AppColors {
       : Colors.black.withValues(alpha: 0.06);
 
   static Color cardShadow(bool isDark) =>
-      Colors.black.withValues(alpha: isDark ? 0.22 : 0.035);
+      Colors.black.withValues(alpha: isDark ? 0.16 : 0.03);
+
+  /// Lightweight shadow list that skips invisible blur passes in dark mode.
+  static List<BoxShadow> subtleShadows(bool isDark) => isDark
+      ? const []
+      : [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 5,
+            offset: const Offset(0, 2),
+          ),
+        ];
 }
+
+const PageTransitionsTheme _snappyTransitions = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.android: SnappyPageTransitionsBuilder(),
+    TargetPlatform.iOS: SnappyPageTransitionsBuilder(),
+    TargetPlatform.windows: SnappyPageTransitionsBuilder(),
+    TargetPlatform.linux: SnappyPageTransitionsBuilder(),
+    TargetPlatform.macOS: SnappyPageTransitionsBuilder(),
+  },
+);
 
 /// Centralized light and dark themes for Universal Print.
 abstract final class AppTheme {
@@ -48,6 +70,7 @@ abstract final class AppTheme {
       fontFamily: 'PlusJakartaSans',
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.lightScaffold,
+      pageTransitionsTheme: _snappyTransitions,
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.lightScaffold,
         elevation: 0,
@@ -66,12 +89,16 @@ abstract final class AppTheme {
         color: Colors.white,
       ),
       dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        elevation: 12,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: BorderSide(color: AppColors.cardBorder(false)),
+        ),
+        elevation: 0,
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
       ),
       bottomSheetTheme: const BottomSheetThemeData(
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
@@ -143,6 +170,7 @@ abstract final class AppTheme {
       fontFamily: 'PlusJakartaSans',
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.darkScaffold,
+      pageTransitionsTheme: _snappyTransitions,
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.darkScaffold,
         elevation: 0,
@@ -161,12 +189,16 @@ abstract final class AppTheme {
         color: AppColors.darkCard,
       ),
       dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        elevation: 12,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: BorderSide(color: AppColors.cardBorder(true)),
+        ),
+        elevation: 0,
         backgroundColor: AppColors.darkDialog,
         surfaceTintColor: Colors.transparent,
       ),
       bottomSheetTheme: const BottomSheetThemeData(
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),

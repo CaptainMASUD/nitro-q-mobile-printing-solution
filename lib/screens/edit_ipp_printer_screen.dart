@@ -135,21 +135,27 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
-        title: BrandedAppBarTitle(
-          icon: Icons.print_rounded,
-          title: isEdit ? 'Edit IPP Printer' : 'Add IPP Printer',
-          subtitle: 'Direct Network / Wi-Fi IPP (AirPrint)',
+        title: RepaintBoundary(
+          child: BrandedAppBarTitle(
+            icon: Icons.print_rounded,
+            title: isEdit ? 'Edit IPP Printer' : 'Add IPP Printer',
+            subtitle: 'Direct Network / Wi-Fi IPP (AirPrint)',
+          ),
         ),
       ),
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
-              child: Form(
-                key: _formKey,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                  children: [
+              child: RepaintBoundary(
+                child: Form(
+                  key: _formKey,
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                     _sectionHeader('PRINTER IDENTIFICATION'),
                     TextFormField(
                       controller: _nameCtrl,
@@ -298,48 +304,52 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                     ],
                   ],
                 ),
+                ),
+              ),
               ),
             ),
             // Fixed Bottom Action Bar
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F1523) : Colors.white,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+            RepaintBoundary(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F1523) : Colors.white,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+                    ),
                   ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
+                        child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                       ),
-                      child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _savePrinter,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _brand,
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        elevation: 2,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: _saving ? null : _savePrinter,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _brand,
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          elevation: 0,
+                        ),
+                        child: _saving
+                            ? const InlineSpinner(size: 20, color: Colors.white)
+                            : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                       ),
-                      child: _saving
-                          ? const InlineSpinner(size: 20, color: Colors.white)
-                          : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

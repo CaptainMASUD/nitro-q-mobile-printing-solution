@@ -7,6 +7,7 @@ import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
 import 'edit_print_host_screen.dart';
 
@@ -219,6 +220,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      sheetAnimationStyle: AppModal.sheetAnimationStyle,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, updateSheet) => SafeArea(
           child: Padding(
@@ -426,13 +428,11 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
   }
 
   Future<void> _editHostDialog({PrintHost? current}) async {
-    final saved = await Navigator.push<PrintHost>(
+    final saved = await AppRoute.push<PrintHost>(
       context,
-      MaterialPageRoute(
-        builder: (_) => EditPrintHostScreen(
-          controller: widget.controller,
-          current: current,
-        ),
+      EditPrintHostScreen(
+        controller: widget.controller,
+        current: current,
       ),
     );
     if (saved != null && mounted) {
@@ -443,7 +443,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
   Future<void> _deleteHost(PrintHost host) async {
     final linkedPrinters = widget.controller.getPrintersForHost(host.id);
     final colors = Theme.of(context).colorScheme;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppModal.showSmoothDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),

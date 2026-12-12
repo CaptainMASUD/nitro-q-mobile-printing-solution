@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+import 'app_transitions.dart';
 
 class FeatureCard extends StatelessWidget {
   const FeatureCard({
@@ -22,26 +24,19 @@ class FeatureCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardTint = tint ?? colors.primary;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? colors.surfaceContainer : colors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : colors.outlineVariant.withValues(alpha: 0.4),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
+    return TappableScale(
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark ? colors.surfaceContainer : colors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
             color: isDark
-                ? Colors.black.withValues(alpha: 0.25)
-                : Colors.black.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+                ? Colors.white.withValues(alpha: 0.08)
+                : colors.outlineVariant.withValues(alpha: 0.4),
+            width: 1,
           ),
-        ],
-      ),
+          boxShadow: AppColors.subtleShadows(isDark),
+        ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -116,6 +111,7 @@ class FeatureCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

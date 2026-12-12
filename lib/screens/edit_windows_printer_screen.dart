@@ -7,6 +7,7 @@ import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
 
 const Color _brand = AppColors.brand;
@@ -77,7 +78,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
       _detectedQueues = List.from(matched.discoveredPrinters);
     }
 
-    _loadCredentials();
+    runAfterTransition(context, _loadCredentials);
   }
 
   Future<void> _loadCredentials() async {
@@ -357,22 +358,28 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
-        title: BrandedAppBarTitle(
-          icon: Icons.desktop_windows_rounded,
-          title: isEdit ? 'Edit Windows Printer' : 'Add Windows Printer',
-          subtitle: 'PC Shared Printer',
-          gradient: const [_winBlue, AppColors.windowsSky],
+        title: RepaintBoundary(
+          child: BrandedAppBarTitle(
+            icon: Icons.desktop_windows_rounded,
+            title: isEdit ? 'Edit Windows Printer' : 'Add Windows Printer',
+            subtitle: 'PC Shared Printer',
+            gradient: const [_winBlue, AppColors.windowsSky],
+          ),
         ),
       ),
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
-              child: Form(
-                key: _formKey,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                  children: [
+              child: RepaintBoundary(
+                child: Form(
+                  key: _formKey,
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                     // Host Profile Picker
                     if (widget.controller.hosts.isNotEmpty) ...[
                       _sectionHeader('PRINT HOST PROFILE'),
@@ -586,79 +593,88 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                             value: _useConnector,
                             onChanged: (v) => setState(() => _useConnector = v),
                           ),
-                          if (_useConnector) ...[
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _portCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Connector Port (Default: 9123)',
-                                hintText: '9123',
-                                prefixIcon: Icon(Icons.settings_ethernet_rounded),
-                              ),
-                              validator: (v) {
-                                final p = int.tryParse(v ?? '');
-                                return p == null || p < 1 || p > 65535 ? '1–65535' : null;
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _tokenCtrl,
-                              obscureText: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Auth Token / Secret',
-                                hintText: 'Paired automatically via 8-digit PIN or QR',
-                                prefixIcon: Icon(Icons.vpn_key_outlined),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: FilledButton.tonalIcon(
-                                    onPressed: _scanAndPairWithCamera,
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size(0, 44),
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(14)),
-                                    ),
-                                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                                    label: const FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        'Scan QR',
-                                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.topCenter,
+                            child: !_useConnector
+                                ? const SizedBox(width: double.infinity)
+                                : Column(
+                                    children: [
+                                      const SizedBox(height: 12),
+                                      TextFormField(
+                                        controller: _portCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Connector Port (Default: 9123)',
+                                          hintText: '9123',
+                                          prefixIcon: Icon(Icons.settings_ethernet_rounded),
+                                        ),
+                                        validator: (v) {
+                                          final p = int.tryParse(v ?? '');
+                                          return p == null || p < 1 || p > 65535 ? '1–65535' : null;
+                                        },
                                       ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    onPressed: () => _pairWindowsPc(),
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(0, 44),
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(14)),
-                                    ),
-                                    icon: const Icon(Icons.pin_outlined, size: 18),
-                                    label: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        _tokenCtrl.text.trim().isEmpty
-                                            ? 'Pair PIN / Link'
-                                            : 'Re-Pair PC',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700, fontSize: 12.5),
+                                      const SizedBox(height: 12),
+                                      TextFormField(
+                                        controller: _tokenCtrl,
+                                        obscureText: true,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Auth Token / Secret',
+                                          hintText: 'Paired automatically via 8-digit PIN or QR',
+                                          prefixIcon: Icon(Icons.vpn_key_outlined),
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(height: 12),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: FilledButton.tonalIcon(
+                                              onPressed: _scanAndPairWithCamera,
+                                              style: FilledButton.styleFrom(
+                                                minimumSize: const Size(0, 44),
+                                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                shape: RoundedRectangleBorder(
+                                                    borderRadius: BorderRadius.circular(14)),
+                                              ),
+                                              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                                              label: const FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  'Scan QR',
+                                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: OutlinedButton.icon(
+                                              onPressed: () => _pairWindowsPc(),
+                                              style: OutlinedButton.styleFrom(
+                                                minimumSize: const Size(0, 44),
+                                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                shape: RoundedRectangleBorder(
+                                                    borderRadius: BorderRadius.circular(14)),
+                                              ),
+                                              icon: const Icon(Icons.pin_outlined, size: 18),
+                                              label: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  _tokenCtrl.text.trim().isEmpty
+                                                      ? 'Pair PIN / Link'
+                                                      : 'Re-Pair PC',
+                                                  style: const TextStyle(
+                                                      fontWeight: FontWeight.w700, fontSize: 12.5),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
+                          ),
                         ],
                       ),
                     ),
@@ -729,49 +745,53 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                     ],
                   ],
                 ),
+                ),
+              ),
               ),
             ),
 
             // Fixed Bottom Action Bar
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F1523) : Colors.white,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+            RepaintBoundary(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF0F1523) : Colors.white,
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
+                    ),
                   ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
+                        child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                       ),
-                      child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _savePrinter,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _brand,
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        elevation: 2,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: _saving ? null : _savePrinter,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _brand,
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          elevation: 0,
+                        ),
+                        child: _saving
+                            ? const InlineSpinner(size: 20, color: Colors.white)
+                            : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                       ),
-                      child: _saving
-                          ? const InlineSpinner(size: 20, color: Colors.white)
-                          : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
