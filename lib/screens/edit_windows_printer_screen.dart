@@ -4,6 +4,7 @@ import '../models/printer_device.dart';
 import '../services/app_controller.dart';
 import '../services/smb_service.dart';
 import '../services/windows_connector_service.dart';
+import '../utils/host_pairing_helper.dart';
 
 const Color _brand = Color(0xFF2E4CEE);
 const Color _winBlue = Color(0xFF0078D4);
@@ -148,6 +149,19 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
 
     setState(() => _fetchingQueues = true);
     try {
+      if (isSecure &&
+          WindowsConnectorService.normalizeCertificateFingerprint(certSha)
+                  .length !=
+              64) {
+        if (!mounted) return;
+        setState(() => _fetchingQueues = false);
+        await _pairWindowsPc(
+          reasonMessage:
+              'Pair with this Windows PC once using its 8-digit PIN or QR link to auto-detect queues.',
+        );
+        return;
+      }
+
       final queues = await _smb.connector.listPrinters(
         host,
         port,
@@ -171,6 +185,39 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
     }
   }
 
+  Future<void> _pairWindowsPc({String? reasonMessage}) async {
+    if (reasonMessage != null) {
+      _showSnack(reasonMessage);
+    }
+    final activeHost = _selectedHostId != null
+        ? widget.controller.getHost(_selectedHostId!)
+        : widget.controller.hosts
+            .where((h) => h.host == _hostCtrl.text.trim())
+            .firstOrNull;
+
+    final paired = await HostPairingHelper.showPairDialog(
+      context,
+      controller: widget.controller,
+      initialHost: activeHost,
+      initialIp: _hostCtrl.text.trim(),
+      initialPort: int.tryParse(_portCtrl.text.trim()) ?? 9123,
+      connector: _smb.connector,
+    );
+    if (paired == null || !mounted) return;
+
+    setState(() {
+      _selectedHostId = paired.id;
+      _hostCtrl.text = paired.host;
+      _portCtrl.text = paired.port.toString();
+      _tokenCtrl.text = paired.authToken;
+      _useConnector = true;
+      _detectedQueues = List.from(paired.discoveredPrinters);
+      _testResult =
+          'SUCCESS: Paired securely with ${paired.name} (${paired.host}). Found ${paired.discoveredPrinters.length} printer queue(s).';
+    });
+    _showSnack('Paired with ${paired.name}! Select your printer queue below.');
+  }
+
   Future<void> _testConnection() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -189,6 +236,19 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
     final tokenToUse = _tokenCtrl.text.trim().isNotEmpty
         ? _tokenCtrl.text.trim()
         : ((activeHost?.authToken.isNotEmpty == true) ? activeHost!.authToken : null);
+
+    if (_useConnector &&
+        isSecure &&
+        WindowsConnectorService.normalizeCertificateFingerprint(certSha)
+                .length !=
+            64) {
+      setState(() => _testing = false);
+      await _pairWindowsPc(
+        reasonMessage:
+            'Pair with $host once using the 8-digit PIN or QR link before testing.',
+      );
+      return;
+    }
 
     final candidate = PrinterDevice(
       id: widget.current?.id ?? 'test_probe',
@@ -563,8 +623,28 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                               obscureText: true,
                               decoration: const InputDecoration(
                                 labelText: 'Auth Token / Secret',
-                                hintText: 'UP-xxxxxxxx (Generated on Windows host)',
+                                hintText: 'Paired automatically via 8-digit PIN or QR',
                                 prefixIcon: Icon(Icons.vpn_key_outlined),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _pairWindowsPc(),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 44),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14)),
+                                ),
+                                icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                                label: Text(
+                                  _tokenCtrl.text.trim().isEmpty
+                                      ? 'Pair PC with 8-Digit PIN / QR Link'
+                                      : 'Re-Pair PC or Update Certificate',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700, fontSize: 12.5),
+                                ),
                               ),
                             ),
                           ],

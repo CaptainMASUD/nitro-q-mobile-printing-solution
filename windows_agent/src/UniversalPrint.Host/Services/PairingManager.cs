@@ -35,6 +35,9 @@ public class PairingManager : IPairingManager
 
     public async Task RefreshAsync()
     {
+        // Populate cached pairing code and certificate SHA-256 fingerprint from Agent IPC / HTTPS
+        await _agentClient.GetDiscoveryAsync();
+
         ActivePairingCode = _agentClient.GetActivePairingCode();
         PairedDevices = await _agentClient.GetPairedDevicesAsync();
 

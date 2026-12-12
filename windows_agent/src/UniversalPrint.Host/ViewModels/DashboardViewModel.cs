@@ -117,6 +117,7 @@ public class DashboardViewModel : ViewModelBase
         ServiceStatus = _serviceManager.GetStatus();
         IsServiceRunning = ServiceStatus.Equals("Running", StringComparison.OrdinalIgnoreCase);
 
+        await _agentClient.GetDiscoveryAsync();
         LocalIp = _networkInfo.GetPreferredIp();
         ActivePairingCode = _agentClient.GetActivePairingCode();
 

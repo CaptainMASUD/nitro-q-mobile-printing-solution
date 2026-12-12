@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../models/pairing_qr_payload.dart';
 import '../models/print_host.dart';
 import '../models/printer_device.dart';
 import '../services/app_controller.dart';
 import '../services/windows_connector_service.dart';
+import '../utils/host_pairing_helper.dart';
 
 class PrintHostsScreen extends StatefulWidget {
   const PrintHostsScreen({
@@ -87,296 +87,29 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
   }
 
   Future<void> _pairHost(PrintHost host) async {
-    final codeController = TextEditingController();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final code = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0078D4), Color(0xFF2B88D8)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(Icons.key_rounded, color: Colors.white, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Pair with ${host.name}',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const Text(
-                    'Secure Device Pairing',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.normal, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.shield_outlined, color: Color(0xFF0078D4), size: 18),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Enter the 8-digit one-time code shown in the Windows Connector console on your PC (expires in 10 minutes).',
-                      style: TextStyle(fontSize: 11, height: 1.3),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: codeController,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              maxLength: 8,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'JetBrainsMono',
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 10,
-              ),
-              decoration: InputDecoration(
-                hintText: '••••••••',
-                counterText: '',
-                fillColor: isDark ? const Color(0xFF131926) : Colors.white,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: FilledButton.icon(
-                  onPressed: () => Navigator.pop(ctx, codeController.text.trim()),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  icon: const Icon(Icons.lock_open_rounded, size: 18),
-                  label: const Text('Pair Securely', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+    final paired = await HostPairingHelper.showPairDialog(
+      context,
+      controller: widget.controller,
+      initialHost: host,
+      connector: _connector,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      codeController.dispose();
-    });
-    if (code == null || code.isEmpty) return;
-    setState(() => _busyHosts[host.id] = true);
-    try {
-      final paired = await widget.controller.pairHost(host, code);
-      _notify('Paired securely with ${paired.name}.');
-      await _testHostHealth(paired);
-    } catch (error) {
-      _notify('Pairing failed: ${error.toString().replaceFirst('Exception: ', '')}');
-    } finally {
-      if (mounted) setState(() => _busyHosts[host.id] = false);
+    if (paired == null || !mounted) return;
+    _notify('Paired securely with ${paired.name}.');
+    if (paired.discoveredPrinters.isNotEmpty) {
+      await _browseHostQueues(paired);
     }
   }
 
   Future<void> _pairViaLinkDialog() async {
-    final linkController = TextEditingController();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final input = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0078D4), Color(0xFF2B88D8)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(Icons.qr_code_scanner_rounded, color: Colors.white, size: 22),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Pair via QR / Link',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                  ),
-                  Text(
-                    'Universal Print Host pairing',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF161E30) : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.info_outline_rounded, color: Color(0xFF0078D4), size: 18),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Paste the pairing deep-link or scanned QR code payload from your Windows Desktop Host (e.g. universalprint://pair?code=...&host=...).',
-                      style: TextStyle(fontSize: 11, height: 1.3),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: linkController,
-              autofocus: true,
-              maxLines: 2,
-              decoration: InputDecoration(
-                labelText: 'Pairing Deep Link or URL',
-                hintText: 'universalprint://pair?code=12345678&host=192.168.1.50...',
-                prefixIcon: const Icon(Icons.link_rounded),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: FilledButton.icon(
-                  onPressed: () => Navigator.pop(ctx, linkController.text.trim()),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  icon: const Icon(Icons.check_circle_rounded, size: 18),
-                  label: const Text('Pair Now', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+    final paired = await HostPairingHelper.showPairDialog(
+      context,
+      controller: widget.controller,
+      initialLink: '',
+      connector: _connector,
     );
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => linkController.dispose());
-
-    if (input == null || input.isEmpty) return;
-
-    final payload = PairingQrPayload.tryParse(input);
-    if (payload == null) {
-      _notify('Invalid pairing link or QR payload. Ensure code and host are present.');
-      return;
-    }
-
-    // Find or create host
-    PrintHost host;
-    final existing = widget.controller.hosts.where(
-      (h) => h.host.toLowerCase() == payload.host.toLowerCase() && h.port == payload.port,
-    ).firstOrNull;
-
-    if (existing != null) {
-      host = existing.copyWith(
-        certificateSha256: payload.certificateSha256.isNotEmpty
-            ? payload.certificateSha256
-            : existing.certificateSha256,
-        secure: true,
-      );
-    } else {
-      host = PrintHost(
-        id: 'host_${payload.host.replaceAll('.', '_')}_${payload.port}',
-        name: 'Windows PC (${payload.host})',
-        host: payload.host,
-        port: payload.port,
-        secure: true,
-        certificateSha256: payload.certificateSha256,
-      );
-    }
-
-    await widget.controller.saveHost(host);
-    setState(() => _busyHosts[host.id] = true);
-    try {
-      final paired = await widget.controller.pairHost(host, payload.code);
-      _notify('Paired securely with ${paired.name}!');
-      await _testHostHealth(paired);
-      if (mounted) {
-        _browseHostQueues(paired);
-      }
-    } catch (err) {
-      _notify('Pairing failed: ${err.toString().replaceFirst('Exception: ', '')}');
-    } finally {
-      if (mounted) setState(() => _busyHosts[host.id] = false);
-    }
+    if (paired == null || !mounted) return;
+    _notify('Paired securely with ${paired.name}!');
+    await _browseHostQueues(paired);
   }
 
   Future<void> _testHostHealth(PrintHost host) async {
@@ -650,6 +383,8 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                                           shareName: p.shareName ?? p.name,
                                           useConnector: true,
                                           connectorPort: host.port,
+                                          connectorSecure: host.secure,
+                                          connectorCertificateSha256: host.certificateSha256,
                                           hostId: host.id,
                                           authToken: host.authToken,
                                         );
@@ -841,7 +576,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                         controller: fingerprintCtrl,
                         decoration: const InputDecoration(
                           labelText: 'Certificate SHA-256 fingerprint',
-                          hintText: '64 hex characters from setup_permissions.bat',
+                          hintText: '64 hex chars from Network & Security on Windows Host',
                           prefixIcon: Icon(Icons.fingerprint_rounded),
                         ),
                         validator: (value) {
@@ -857,7 +592,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                       obscureText: obscureToken,
                       decoration: InputDecoration(
                         labelText: 'Auth Token (X-Print-Auth-Token)',
-                        hintText: 'UP-xxxxxxxx (from start_connector.bat)',
+                        hintText: 'UPD-... (Obtained automatically when pairing)',
                         prefixIcon: const Icon(Icons.vpn_key_outlined),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -869,7 +604,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Tip: The auth token is printed when running start_connector.bat on your Windows PC and saved in connector_config.json.',
+                      'Tip: Use "Pair via QR / Link" or the 8-digit pairing PIN shown in Universal Print Host on your PC to fill the certificate & token automatically.',
                       style: TextStyle(
                         fontSize: 11,
                         color: Theme.of(ctx).colorScheme.onSurfaceVariant,
@@ -1183,7 +918,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Tap "Add Host" (+) or "Scan Subnet" to connect to a Windows PC running start_connector.bat.',
+                      'Tap "Add First Host", "Pair via QR / Link", or "Scan Subnet" to connect to a Windows PC running Universal Print Host.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
                     ),
@@ -1448,6 +1183,27 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          if (host.authToken.isEmpty || host.status == HostHealthStatus.unauthorized) ...[
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: isBusy ? null : () => _pairHost(host),
+                icon: isBusy
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.key_rounded, size: 16),
+                label: const Text('Pair PC with 8-Digit PIN / QR', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 42),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           Row(
             children: [
               Expanded(
@@ -1462,7 +1218,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                       : const Icon(Icons.network_check_rounded, size: 16),
                   label: const Text('Test Health', style: TextStyle(fontSize: 12)),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(42),
+                    minimumSize: const Size(0, 42),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
@@ -1474,7 +1230,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                   icon: const Icon(Icons.list_alt_rounded, size: 16),
                   label: const Text('Browse Queues', style: TextStyle(fontSize: 12)),
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(42),
+                    minimumSize: const Size(0, 42),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                 ),

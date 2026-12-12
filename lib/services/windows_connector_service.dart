@@ -130,15 +130,32 @@ class WindowsConnectorService {
         ..set('X-Device-Name', deviceName);
       final response = await request.close().timeout(timeout);
       final body = await response.transform(utf8.decoder).join();
+
+      Map<String, dynamic> decoded = const {};
+      try {
+        final raw = jsonDecode(body);
+        if (raw is Map<String, dynamic>) decoded = raw;
+      } catch (_) {}
+
       if (response.statusCode == 401) {
-        throw const HttpException('Pairing code is invalid or expired. Generate a new code on Windows.');
+        final err = decoded['error'] as String?;
+        throw HttpException(
+          (err != null && err.isNotEmpty)
+              ? err
+              : 'Pairing code is invalid or expired. Generate a new code on Windows.',
+        );
       }
       if (response.statusCode != 200) {
-        throw HttpException('Pairing failed with HTTP ${response.statusCode}: $body');
+        final err = decoded['error'] as String?;
+        throw HttpException(
+          'Pairing failed with HTTP ${response.statusCode}: ${err ?? body}',
+        );
       }
-      final data = jsonDecode(body) as Map<String, dynamic>;
-      final token = data['token'] as String? ?? '';
-      if (!token.startsWith('UPD-') || token.length < 32) {
+      final rawToken =
+          (decoded['token'] as String?) ?? (decoded['authToken'] as String?) ?? '';
+      final token = rawToken.trim();
+      if ((!token.startsWith('UPD-') && !token.startsWith('UP-')) ||
+          token.length < 32) {
         throw const FormatException('Connector returned an invalid device credential.');
       }
       return token;
@@ -224,7 +241,9 @@ class WindowsConnectorService {
           if (pResp.statusCode == 200) {
             final pBody = await pResp.transform(utf8.decoder).join();
             final pData = jsonDecode(pBody) as Map<String, dynamic>;
-            printerState = pData['status'] as String? ?? 'Ready';
+            printerState = (pData['status'] as String?) ??
+                (pData['printerStatus'] as String?) ??
+                'Ready';
           }
         } catch (_) {}
       }
@@ -232,9 +251,9 @@ class WindowsConnectorService {
       return ConnectorStatusResult(
         isOnline: true,
         message:
-            'Connected to Windows Print Connector on ${data['hostname'] ?? host} (${sw.elapsedMilliseconds}ms)',
+            'Connected to Windows Print Connector on ${(data['hostname'] as String?) ?? (data['machineName'] as String?) ?? host} (${sw.elapsedMilliseconds}ms)',
         printerStatus: printerState,
-        hostname: data['hostname'] as String?,
+        hostname: (data['hostname'] as String?) ?? (data['machineName'] as String?),
         version: data['version'] as String?,
         osInfo: data['os'] as String?,
         latencyMs: sw.elapsedMilliseconds,
@@ -255,7 +274,7 @@ class WindowsConnectorService {
         isOnline: false,
         message:
             'Cannot reach Windows Connector at $host:$port (${e.osError?.message ?? e.message}). '
-            'Ensure the host is powered on, port is allowed in firewall, and start_connector.ps1 is running.',
+            'Ensure Universal Print Agent is running, PC Wi-Fi is set to Private (or port $port is allowed in Windows Firewall), and both devices are on the same network.',
       );
     } on TimeoutException {
       return ConnectorStatusResult(
@@ -311,12 +330,7 @@ class WindowsConnectorService {
       }
       final body = await resp.transform(utf8.decoder).join();
       final data = jsonDecode(body);
-      if (data is List) {
-        return data
-            .map((e) => WindowsPrinterInfo.fromJson(e as Map<String, dynamic>))
-            .toList();
-      }
-      return [];
+      return parsePrintersResponse(data);
     } on HandshakeException catch (e) {
       throw Exception(
         'TLS certificate verification failed for $host:$port. '
@@ -325,8 +339,84 @@ class WindowsConnectorService {
     } on SocketException catch (e) {
       throw Exception(
         'Cannot reach Windows Connector at $host:$port (${e.osError?.message ?? e.message}). '
-        'Verify that the host is on and start_connector.ps1 is running.',
+        'Verify that Universal Print Agent is running and port $port is open in Windows Firewall.',
       );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Parses printer list payloads from either C# Agent (`{"printers": [...]}`)
+  /// or PowerShell connector (`[...]` or single-object map).
+  static List<WindowsPrinterInfo> parsePrintersResponse(dynamic data) {
+    if (data is List) {
+      return data
+          .whereType<Map<String, dynamic>>()
+          .map(WindowsPrinterInfo.fromJson)
+          .toList();
+    }
+    if (data is Map<String, dynamic>) {
+      final list = data['printers'];
+      if (list is List) {
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(WindowsPrinterInfo.fromJson)
+            .toList();
+      }
+      if (data.containsKey('name')) {
+        return [WindowsPrinterInfo.fromJson(data)];
+      }
+    }
+    return [];
+  }
+
+  /// Inspects a Windows Agent's TLS certificate and `/discover` metadata so the
+  /// user can explicitly verify and pin its SHA-256 fingerprint before pairing.
+  Future<({String fingerprintSha256, String? machineName, String? os})>
+      inspectHostCertificate(
+    String host,
+    int port, {
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    await _networkStatus.ensureSuitableForLocalConnector();
+    String? capturedSha256;
+    final client = HttpClient()..connectionTimeout = timeout;
+    client.badCertificateCallback = (certificate, _, __) {
+      final rawHex =
+          sha256.convert(certificate.der).toString().toUpperCase();
+      final pairs = <String>[];
+      for (var i = 0; i < rawHex.length; i += 2) {
+        pairs.add(rawHex.substring(i, i + 2));
+      }
+      capturedSha256 = pairs.join(':');
+      return true;
+    };
+
+    try {
+      final uri = Uri(scheme: 'https', host: host, port: port, path: '/discover');
+      final req = await client.getUrl(uri).timeout(timeout);
+      final resp = await req.close().timeout(timeout);
+      final body = await resp.transform(utf8.decoder).join();
+      String? machineName;
+      String? osInfo;
+      String? reportedSha;
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map<String, dynamic>) {
+          machineName = (decoded['machineName'] as String?) ??
+              (decoded['hostname'] as String?);
+          osInfo = decoded['os'] as String?;
+          reportedSha = decoded['certificateSha256'] as String?;
+        }
+      } catch (_) {}
+
+      final fp = capturedSha256 ?? reportedSha ?? '';
+      if (normalizeCertificateFingerprint(fp).length != 64) {
+        throw const FormatException(
+          'Host did not present a valid SHA-256 TLS certificate.',
+        );
+      }
+      return (fingerprintSha256: fp, machineName: machineName, os: osInfo);
     } finally {
       client.close(force: true);
     }
@@ -432,8 +522,79 @@ class WindowsConnectorService {
     }
   }
 
-  /// Discovers connectors through one bounded multicast query. No subnet
-  /// addresses are enumerated or probed.
+  /// Parses a UDP discovery datagram from either the JSON `UP_DISCOVER_V1`
+  /// responder (`{"service":"UniversalPrintConnector",...}`) or the legacy
+  /// pipe-delimited `UPD-V2|<machineName>|<os>|<port>|<certSha256>` beacon.
+  static PrintHost? parseDiscoveryDatagram(
+    Uint8List bytes,
+    String senderAddress,
+  ) {
+    try {
+      final rawText = utf8.decode(bytes).trim();
+      if (rawText.isEmpty) return null;
+
+      if (rawText.startsWith('UPD-V2|')) {
+        final parts = rawText.split('|');
+        if (parts.length < 5) return null;
+        final machineName = parts[1].trim();
+        final osInfo = parts[2].trim();
+        final port = int.tryParse(parts[3].trim()) ?? 9123;
+        final fingerprint = parts[4].trim();
+        if (normalizeCertificateFingerprint(fingerprint).length != 64) {
+          return null;
+        }
+        return PrintHost(
+          id: 'discovered_${senderAddress.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}_$port',
+          name: machineName.isNotEmpty ? machineName : senderAddress,
+          host: senderAddress,
+          port: port,
+          siteLabel: 'Discovered on current network',
+          secure: true,
+          certificateSha256: fingerprint,
+          isDiscovered: true,
+          status: HostHealthStatus.unauthorized,
+          statusMessage: 'Discovered; secure pairing required',
+          osInfo: osInfo.isNotEmpty ? osInfo : null,
+          lastChecked: DateTime.now(),
+        );
+      }
+
+      final data = jsonDecode(rawText);
+      if (data is! Map<String, dynamic> ||
+          data['service'] != 'UniversalPrintConnector') {
+        return null;
+      }
+      final port = (data['port'] as num?)?.toInt() ?? 9123;
+      final secure = data['secure'] as bool? ?? true;
+      final fingerprint = data['certificateSha256'] as String? ?? '';
+      if (secure && normalizeCertificateFingerprint(fingerprint).length != 64) {
+        return null;
+      }
+      final name = (data['hostname'] as String?) ??
+          (data['machineName'] as String?) ??
+          senderAddress;
+      return PrintHost(
+        id: 'discovered_${senderAddress.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}_$port',
+        name: name.isNotEmpty ? name : senderAddress,
+        host: senderAddress,
+        port: port,
+        siteLabel: 'Discovered on current network',
+        secure: secure,
+        certificateSha256: fingerprint,
+        isDiscovered: true,
+        status: HostHealthStatus.unauthorized,
+        statusMessage: 'Discovered; secure pairing required',
+        version: data['version'] as String?,
+        osInfo: data['os'] as String?,
+        lastChecked: DateTime.now(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Discovers connectors through bounded multicast/broadcast queries without
+  /// enumerating or probing subnet addresses.
   Future<List<PrintHost>> discoverLocalConnectors({
     InternetAddress? discoveryAddress,
     int discoveryPort = 9124,
@@ -445,51 +606,71 @@ class WindowsConnectorService {
       InternetAddress.anyIPv4,
       0,
       reuseAddress: true,
-    );
+    )..broadcastEnabled = true;
+
+    RawDatagramSocket? passiveListener;
+    if (discoveryAddress == null) {
+      try {
+        passiveListener = await RawDatagramSocket.bind(
+          InternetAddress.anyIPv4,
+          discoveryPort,
+          reuseAddress: true,
+        )..broadcastEnabled = true;
+      } catch (_) {
+        // Port 9124 may be bound by a local agent on desktop; active query still works.
+      }
+    }
+
     final found = <String, PrintHost>{};
     final done = Completer<void>();
-    late StreamSubscription<RawSocketEvent> subscription;
-    subscription = socket.listen((event) {
-      if (event != RawSocketEvent.read) return;
+
+    void handleSocket(RawDatagramSocket sock) {
       Datagram? datagram;
-      while ((datagram = socket.receive()) != null) {
-        try {
-          final data = jsonDecode(utf8.decode(datagram!.data));
-          if (data is! Map<String, dynamic> ||
-              data['service'] != 'UniversalPrintConnector') {
-            continue;
-          }
-          final port = (data['port'] as num?)?.toInt() ?? 9123;
-          final secure = data['secure'] as bool? ?? true;
-          final fingerprint = data['certificateSha256'] as String? ?? '';
-          if (secure &&
-              normalizeCertificateFingerprint(fingerprint).length != 64) {
-            continue;
-          }
-          final address = datagram.address.address;
-          final key = '$address:$port:$fingerprint';
-          found[key] = PrintHost(
-            id: 'discovered_${address.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_')}_$port',
-            name: data['hostname'] as String? ?? address,
-            host: address,
-            port: port,
-            siteLabel: 'Discovered on current network',
-            secure: secure,
-            certificateSha256: fingerprint,
-            isDiscovered: true,
-            status: HostHealthStatus.unauthorized,
-            statusMessage: 'Discovered; secure pairing required',
-            version: data['version'] as String?,
-            lastChecked: DateTime.now(),
-          );
-        } catch (_) {
-          // Ignore malformed or unrelated LAN datagrams.
+      while ((datagram = sock.receive()) != null) {
+        final parsed = parseDiscoveryDatagram(
+          datagram!.data,
+          datagram.address.address,
+        );
+        if (parsed != null) {
+          final fpNorm = normalizeCertificateFingerprint(parsed.certificateSha256);
+          found['${parsed.host}:${parsed.port}:$fpNorm'] = parsed;
         }
       }
-    });
+    }
 
-    final query = utf8.encode('UP_DISCOVER_V1');
-    socket.send(query, target, discoveryPort);
+    final subscriptions = <StreamSubscription<RawSocketEvent>>[
+      socket.listen((event) {
+        if (event == RawSocketEvent.read) handleSocket(socket);
+      }),
+    ];
+    if (passiveListener != null) {
+      final listenerRef = passiveListener;
+      subscriptions.add(
+        listenerRef.listen((event) {
+          if (event == RawSocketEvent.read) handleSocket(listenerRef);
+        }),
+      );
+    }
+
+    void sendDiscoveryPacket() {
+      final query = utf8.encode('UP_DISCOVER_V1');
+      try {
+        socket.send(query, target, discoveryPort);
+      } catch (_) {}
+      if (discoveryAddress == null) {
+        try {
+          socket.send(query, InternetAddress('255.255.255.255'), discoveryPort);
+        } catch (_) {}
+      }
+    }
+
+    sendDiscoveryPacket();
+    Timer? retryTimer;
+    if (timeout > const Duration(milliseconds: 900)) {
+      retryTimer = Timer(const Duration(milliseconds: 700), () {
+        if (!done.isCompleted) sendDiscoveryPacket();
+      });
+    }
     Timer(timeout, () {
       if (!done.isCompleted) done.complete();
     });
@@ -497,8 +678,12 @@ class WindowsConnectorService {
       await done.future;
       return found.values.toList();
     } finally {
-      await subscription.cancel();
+      retryTimer?.cancel();
+      for (final sub in subscriptions) {
+        await sub.cancel();
+      }
       socket.close();
+      passiveListener?.close();
     }
   }
 

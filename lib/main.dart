@@ -1,7 +1,9 @@
-import 'dart:typed_data';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
 import 'package:pdf/pdf.dart';
+import 'models/print_host.dart';
 import 'models/printer_device.dart';
 import 'models/print_record.dart';
 import 'screens/print_hosts_screen.dart';
@@ -13,6 +15,7 @@ import 'services/document_service.dart';
 import 'services/discovery_service.dart';
 import 'services/ipp_service.dart';
 import 'services/smb_service.dart';
+import 'utils/host_pairing_helper.dart';
 import 'widgets/feature_card.dart';
 
 void main() {
@@ -242,11 +245,16 @@ class PrintShell extends StatefulWidget {
 }
 
 class _PrintShellState extends State<PrintShell> {
+  static const _deepLinkMethodChannel = MethodChannel('universal_print/deeplink');
+  static const _deepLinkEventChannel = EventChannel('universal_print/deeplink_events');
+
   int tab = 0;
   SelectedDocument? selected;
   bool busy = false;
   bool discovering = false;
   List<PrinterDevice> discovered = [];
+  List<PrintHost> discoveredHosts = [];
+  StreamSubscription<dynamic>? _deepLinkSub;
   final DocumentService documents = DocumentService();
   final IppService ipp = IppService();
   final DiscoveryService discovery = DiscoveryService();
@@ -256,6 +264,76 @@ class _PrintShellState extends State<PrintShell> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerUpdate);
+    _initDeepLinks();
+  }
+
+  void _initDeepLinks() {
+    Future<void>.microtask(() async {
+      try {
+        final initial = await _deepLinkMethodChannel.invokeMethod<String>('getInitialLink');
+        if (initial != null && initial.isNotEmpty && mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _handleIncomingPairingLink(initial);
+          });
+        }
+      } on MissingPluginException {
+        // Non-Android or widget tests
+      } catch (_) {}
+
+      try {
+        _deepLinkSub = _deepLinkEventChannel.receiveBroadcastStream().listen((event) {
+          if (event is String && event.isNotEmpty && mounted) {
+            _handleIncomingPairingLink(event);
+          }
+        }, onError: (_) {});
+      } on MissingPluginException {
+        // Non-Android or widget tests
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _handleIncomingPairingLink(String rawLink) async {
+    final paired = await HostPairingHelper.handlePairingLink(
+      context,
+      controller: widget.controller,
+      rawLink: rawLink,
+      connector: smb.connector,
+    );
+    if (paired == null || !mounted) return;
+
+    // Auto-add discovered printer queues if none saved for this host yet
+    var autoAdded = 0;
+    for (final q in paired.discoveredPrinters) {
+      final exists = widget.controller.printers.any(
+        (saved) =>
+            saved.host.toLowerCase() == paired.host.toLowerCase() &&
+            (saved.shareName.toLowerCase() == (q.shareName ?? q.name).toLowerCase() ||
+                saved.name.toLowerCase() == q.name.toLowerCase()),
+      );
+      if (!exists && q.isDefault) {
+        await widget.controller.savePrinter(PrinterDevice(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          name: q.name,
+          host: paired.host,
+          port: 445,
+          type: PrinterType.smb,
+          shareName: (q.shareName?.isNotEmpty == true) ? q.shareName! : q.name,
+          useConnector: true,
+          connectorPort: paired.port,
+          connectorSecure: paired.secure,
+          connectorCertificateSha256: paired.certificateSha256,
+          hostId: paired.id,
+          authToken: paired.authToken,
+        ));
+        autoAdded++;
+      }
+    }
+    _notice(
+      autoAdded > 0
+          ? 'Paired with ${paired.name} and added default printer!'
+          : 'Paired securely with ${paired.name}. Found ${paired.discoveredPrinters.length} queue(s).',
+    );
+    _openPrintHosts();
   }
 
   void _onControllerUpdate() {
@@ -264,6 +342,7 @@ class _PrintShellState extends State<PrintShell> {
 
   @override
   void dispose() {
+    _deepLinkSub?.cancel();
     widget.controller.removeListener(_onControllerUpdate);
     super.dispose();
   }
@@ -762,12 +841,34 @@ class _PrintShellState extends State<PrintShell> {
     if (discovering) return;
     setState(() => discovering = true);
     try {
-      final result = await discovery.scan();
+      List<PrinterDevice> ippResult = [];
+      List<PrintHost> winResult = [];
+      String? connectorError;
+
+      await Future.wait([
+        discovery.scan().then((value) {
+          ippResult = value;
+        }).catchError((_) {}),
+        smb.connector.discoverLocalConnectors().then((value) {
+          winResult = value;
+        }).catchError((Object e) {
+          connectorError = _errorText(e);
+        }),
+      ]);
+
       if (!mounted) return;
-      setState(() => discovered = result);
-      _notice(result.isEmpty
-          ? 'No IPP printers found. Check Wi-Fi or add a printer by IP.'
-          : '${result.length} IPP printer(s) discovered.');
+      setState(() {
+        discovered = ippResult;
+        discoveredHosts = winResult;
+      });
+      if (winResult.isEmpty && ippResult.isEmpty) {
+        _notice(connectorError ??
+            'No Wi-Fi printers or Windows PCs found. Ensure both devices are on the same Wi-Fi, or tap Add Windows to pair by IP.');
+      } else {
+        _notice(
+          'Found ${winResult.length} Windows PC(s) and ${ippResult.length} IPP printer(s).',
+        );
+      }
     } catch (e) {
       _notice('Discovery failed: ${_errorText(e)}');
     } finally {
@@ -2398,12 +2499,18 @@ class _PrintShellState extends State<PrintShell> {
                           )
                         : const Icon(Icons.radar_rounded, size: 20, color: _brand),
                     const SizedBox(width: 10),
-                    Text(
-                      discovering ? 'Searching local Wi-Fi for IPP printers...' : 'Scan local network for IPP printers',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                    Flexible(
+                      child: Text(
+                        discovering
+                            ? 'Searching Wi-Fi & Windows PCs...'
+                            : 'Scan local network for PCs & IPP printers',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: isDark ? Colors.white : const Color(0xFF1E293B),
+                        ),
                       ),
                     ),
                   ],
@@ -2424,6 +2531,31 @@ class _PrintShellState extends State<PrintShell> {
         for (final p in saved) ...[
           _buildSavedPrinterCard(p, isDark, colors),
           const SizedBox(height: 12),
+        ],
+        if (discoveredHosts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _section('DISCOVERED WINDOWS PCs (${discoveredHosts.length})'),
+          for (final h in discoveredHosts) ...[
+            FeatureCard(
+              icon: Icons.desktop_windows_rounded,
+              title: h.name,
+              subtitle: '${h.host}:${h.port} • tap to pair with 8-digit PIN',
+              onTap: () async {
+                final paired = await HostPairingHelper.showPairDialog(
+                  context,
+                  controller: widget.controller,
+                  initialHost: h,
+                  connector: smb.connector,
+                );
+                if (paired != null && mounted) {
+                  _notice('Paired with ${paired.name}! Tap Hosts to add printers.');
+                  _openPrintHosts();
+                }
+              },
+              tint: const Color(0xFF0078D4),
+            ),
+            const SizedBox(height: 9),
+          ],
         ],
         const SizedBox(height: 12),
 

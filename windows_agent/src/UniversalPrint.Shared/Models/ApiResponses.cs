@@ -41,6 +41,10 @@ public class PairResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AuthToken { get; set; }
 
+    [JsonPropertyName("token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Token => AuthToken;
+
     [JsonPropertyName("deviceId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DeviceId { get; set; }
@@ -67,6 +71,12 @@ public class HealthResponse
 
     [JsonPropertyName("machineName")]
     public string MachineName { get; set; } = Environment.MachineName;
+
+    [JsonPropertyName("hostname")]
+    public string Hostname => MachineName;
+
+    [JsonPropertyName("os")]
+    public string Os { get; set; } = Environment.OSVersion.VersionString;
 
     [JsonPropertyName("spoolerService")]
     public string SpoolerService { get; set; } = "Running";
@@ -97,6 +107,9 @@ public class PrinterStatusResponse
 
     [JsonPropertyName("printerStatus")]
     public string PrinterStatus { get; set; } = "Ready";
+
+    [JsonPropertyName("status")]
+    public string Status => PrinterStatus;
 
     [JsonPropertyName("activeJobs")]
     public int ActiveJobs { get; set; }

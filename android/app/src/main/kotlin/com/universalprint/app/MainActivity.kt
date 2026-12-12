@@ -1,25 +1,30 @@
 package com.universalprint.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
-import io.flutter.plugin.common.EventChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var networkSink: EventChannel.EventSink? = null
+    private var deepLinkSink: EventChannel.EventSink? = null
+    private var pendingInitialLink: String? = null
     private lateinit var connectivityManager: ConnectivityManager
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         connectivityManager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        pendingInitialLink = extractDeepLink(intent)
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "universal_print/multicast")
             .setMethodCallHandler { call, result ->
                 try {
@@ -63,6 +68,47 @@ class MainActivity : FlutterActivity() {
                     unregisterNetworkCallback()
                 }
             })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "universal_print/deeplink")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getInitialLink") {
+                    val link = pendingInitialLink
+                    pendingInitialLink = null
+                    result.success(link)
+                } else {
+                    result.notImplemented()
+                }
+            }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "universal_print/deeplink_events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    deepLinkSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    deepLinkSink = null
+                }
+            })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = extractDeepLink(intent)
+        if (link != null) {
+            if (deepLinkSink != null) {
+                runOnUiThread { deepLinkSink?.success(link) }
+            } else {
+                pendingInitialLink = link
+            }
+        }
+    }
+
+    private fun extractDeepLink(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val data = intent.dataString ?: return null
+        return if (data.startsWith("universalprint://", ignoreCase = true)) data else null
     }
 
     private fun currentNetworkState(): Map<String, Any> {

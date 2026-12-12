@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,6 +13,7 @@ namespace UniversalPrint.Agent.Discovery;
 
 public class UdpDiscoveryBroadcaster : BackgroundService
 {
+    private static readonly IPAddress MulticastGroup = IPAddress.Parse("239.255.91.23");
     private readonly AgentOptions _options;
     private readonly ICertificateService _certificateService;
     private readonly ILogger<UdpDiscoveryBroadcaster> _logger;
@@ -33,12 +36,83 @@ public class UdpDiscoveryBroadcaster : BackgroundService
             return;
         }
 
+        _logger.LogInformation("Starting UDP Discovery listener & broadcaster on port {DiscoveryPort}...", _options.DiscoveryPort);
+
+        UdpClient? listener = null;
+        try
+        {
+            listener = new UdpClient(AddressFamily.InterNetwork);
+            listener.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            listener.Client.Bind(new IPEndPoint(IPAddress.Any, _options.DiscoveryPort));
+            listener.EnableBroadcast = true;
+            TryJoinMulticastGroups(listener);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not bind UDP discovery listener on port {DiscoveryPort}; falling back to broadcast-only mode.", _options.DiscoveryPort);
+            listener?.Dispose();
+            listener = null;
+        }
+
+        try
+        {
+            var listenTask = listener != null
+                ? ListenForDiscoveryQueriesAsync(listener, stoppingToken)
+                : Task.CompletedTask;
+            var broadcastTask = BroadcastBeaconsAsync(stoppingToken);
+
+            await Task.WhenAll(listenTask, broadcastTask);
+        }
+        finally
+        {
+            listener?.Dispose();
+            _logger.LogInformation("UDP Discovery Broadcaster stopped.");
+        }
+    }
+
+    private async Task ListenForDiscoveryQueriesAsync(UdpClient listener, CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                var result = await listener.ReceiveAsync(stoppingToken);
+                var message = Encoding.UTF8.GetString(result.Buffer).Trim();
+                if (!string.Equals(message, "UP_DISCOVER_V1", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var jsonBytes = BuildJsonDiscoveryPayload();
+                await listener.SendAsync(jsonBytes, result.RemoteEndPoint, stoppingToken);
+                _logger.LogDebug("Responded to UP_DISCOVER_V1 query from {RemoteEndpoint}", result.RemoteEndPoint);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (SocketException ex)
+            {
+                _logger.LogDebug(ex, "UDP discovery listener socket exception.");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Unexpected error in UDP discovery listener.");
+            }
+        }
+    }
+
+    private async Task BroadcastBeaconsAsync(CancellationToken stoppingToken)
+    {
         var machineName = Environment.MachineName;
         var os = Environment.OSVersion.VersionString;
         var port = _options.Port;
-        var targetEndpoint = new IPEndPoint(IPAddress.Broadcast, _options.DiscoveryPort);
-
-        _logger.LogInformation("Starting UDP Discovery Broadcaster on port {DiscoveryPort} (Interval: 3s)...", _options.DiscoveryPort);
+        var broadcastEndpoint = new IPEndPoint(IPAddress.Broadcast, _options.DiscoveryPort);
+        var multicastEndpoint = new IPEndPoint(MulticastGroup, _options.DiscoveryPort);
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -50,7 +124,15 @@ public class UdpDiscoveryBroadcaster : BackgroundService
 
                 using var client = new UdpClient();
                 client.EnableBroadcast = true;
-                await client.SendAsync(bytes, bytes.Length, targetEndpoint);
+                await client.SendAsync(bytes, bytes.Length, broadcastEndpoint);
+                try
+                {
+                    await client.SendAsync(bytes, bytes.Length, multicastEndpoint);
+                }
+                catch
+                {
+                    // Multicast may fail on interfaces without multicast routing
+                }
 
                 _logger.LogTrace("Broadcasted UDP beacon: {Payload}", payload);
             }
@@ -72,7 +154,56 @@ public class UdpDiscoveryBroadcaster : BackgroundService
                 break;
             }
         }
+    }
 
-        _logger.LogInformation("UDP Discovery Broadcaster stopped.");
+    public byte[] BuildJsonDiscoveryPayload()
+    {
+        var payload = new
+        {
+            service = "UniversalPrintConnector",
+            version = "2.0.0",
+            hostname = Environment.MachineName,
+            machineName = Environment.MachineName,
+            os = Environment.OSVersion.VersionString,
+            port = _options.Port,
+            secure = true,
+            requiresPairing = true,
+            certificateSha256 = _certificateService.GetCertificateSha256()
+        };
+        return JsonSerializer.SerializeToUtf8Bytes(payload);
+    }
+
+    private void TryJoinMulticastGroups(UdpClient listener)
+    {
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || !ni.SupportsMulticast)
+                {
+                    continue;
+                }
+
+                var ipv4Props = ni.GetIPProperties().UnicastAddresses
+                    .FirstOrDefault(u => u.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(u.Address));
+                if (ipv4Props == null)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    listener.JoinMulticastGroup(MulticastGroup, ipv4Props.Address);
+                }
+                catch
+                {
+                    // Ignore virtual or non-multicast adapters
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not enumerate interfaces for multicast discovery join.");
+        }
     }
 }

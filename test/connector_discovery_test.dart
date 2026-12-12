@@ -43,4 +43,30 @@ void main() {
       responder.close();
     }
   });
+
+  test('parses C# Agent UPD-V2 beacon datagram with valid SHA-256 fingerprint', () {
+    final fp = List.filled(32, 'AA').join(':');
+    final payload = utf8.encode('UPD-V2|OFFICE-PC|Windows 11|9123|$fp');
+
+    final host = WindowsConnectorService.parseDiscoveryDatagram(
+      payload,
+      '192.168.1.50',
+    );
+
+    expect(host, isNotNull);
+    expect(host!.name, 'OFFICE-PC');
+    expect(host.host, '192.168.1.50');
+    expect(host.port, 9123);
+    expect(host.secure, isTrue);
+    expect(host.certificateSha256, fp);
+  });
+
+  test('rejects UPD-V2 beacon when SHA-256 fingerprint is invalid', () {
+    final payload = utf8.encode('UPD-V2|OFFICE-PC|Windows 11|9123|SHORT');
+    final host = WindowsConnectorService.parseDiscoveryDatagram(
+      payload,
+      '192.168.1.50',
+    );
+    expect(host, isNull);
+  });
 }

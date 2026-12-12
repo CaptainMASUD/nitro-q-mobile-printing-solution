@@ -1,7 +1,10 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using UniversalPrint.Agent.Configuration;
+using UniversalPrint.Agent.Discovery;
 using UniversalPrint.Agent.Security;
+using UniversalPrint.Shared.Models;
 using Xunit;
 
 namespace UniversalPrint.Agent.Tests;
@@ -171,5 +174,49 @@ public class SecurityTests : IDisposable
 
         // Same instance returns cached fingerprint
         Assert.Equal(sha, certService.GetCertificateSha256());
+    }
+
+    [Fact]
+    public void ApiResponses_IncludeCompatibleTokenAndStatusAliases()
+    {
+        var pair = new PairResponse
+        {
+            Success = true,
+            Paired = true,
+            AuthToken = "UPD-0123456789abcdef0123456789abcdef",
+            DeviceId = "dev-1"
+        };
+        var pairJson = JsonSerializer.Serialize(pair);
+        Assert.Contains("\"authToken\":\"UPD-", pairJson);
+        Assert.Contains("\"token\":\"UPD-", pairJson);
+
+        var status = new PrinterStatusResponse
+        {
+            Printer = "HP LaserJet Pro M12a",
+            IsOnline = true,
+            PrinterStatus = "Normal"
+        };
+        var statusJson = JsonSerializer.Serialize(status);
+        Assert.Contains("\"printerStatus\":\"Normal\"", statusJson);
+        Assert.Contains("\"status\":\"Normal\"", statusJson);
+    }
+
+    [Fact]
+    public void UdpDiscoveryBroadcaster_BuildsValidJsonDiscoveryPayload()
+    {
+        var certService = new CertificateService(_options, NullLogger<CertificateService>.Instance);
+        var broadcaster = new UdpDiscoveryBroadcaster(
+            _options,
+            certService,
+            NullLogger<UdpDiscoveryBroadcaster>.Instance);
+
+        var bytes = broadcaster.BuildJsonDiscoveryPayload();
+        using var doc = JsonDocument.Parse(bytes);
+        var root = doc.RootElement;
+
+        Assert.Equal("UniversalPrintConnector", root.GetProperty("service").GetString());
+        Assert.Equal(9123, root.GetProperty("port").GetInt32());
+        Assert.True(root.GetProperty("secure").GetBoolean());
+        Assert.Equal(95, root.GetProperty("certificateSha256").GetString()?.Length);
     }
 }

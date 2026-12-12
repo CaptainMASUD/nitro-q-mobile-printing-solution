@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -91,5 +92,83 @@ void main() {
         }
       },
     );
+  });
+
+  group('C# Agent & PowerShell connector payload compatibility', () {
+    test('parsePrintersResponse supports both C# Agent object and PowerShell array formats', () {
+      final agentPayload = {
+        'printers': [
+          {
+            'name': 'HP LaserJet Pro M12a',
+            'shareName': 'HP LaserJet Pro M12a',
+            'status': 'Normal',
+            'isDefault': true,
+            'driverName': 'HP LaserJet Pro M12a',
+          },
+        ],
+      };
+      final psArrayPayload = [
+        {
+          'name': 'Microsoft Print to PDF',
+          'shareName': '',
+          'status': 'Ready',
+          'isDefault': false,
+        },
+      ];
+
+      final fromAgent = WindowsConnectorService.parsePrintersResponse(agentPayload);
+      final fromPs = WindowsConnectorService.parsePrintersResponse(psArrayPayload);
+
+      expect(fromAgent, hasLength(1));
+      expect(fromAgent.single.name, 'HP LaserJet Pro M12a');
+      expect(fromAgent.single.isDefault, isTrue);
+
+      expect(fromPs, hasLength(1));
+      expect(fromPs.single.name, 'Microsoft Print to PDF');
+    });
+
+    test('checkStatus reads C# Agent machineName and printerStatus fields', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        if (request.uri.path == '/health') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write(jsonEncode({
+              'status': 'healthy',
+              'version': '2.0.0',
+              'machineName': 'SERVER-PC-01',
+              'os': 'Microsoft Windows 11',
+            }));
+        } else if (request.uri.path == '/status') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write(jsonEncode({
+              'printer': 'HP LaserJet Pro M12a',
+              'isOnline': true,
+              'printerStatus': 'Normal',
+            }));
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+
+      try {
+        final result = await const WindowsConnectorService().checkStatus(
+          InternetAddress.loopbackIPv4.address,
+          server.port,
+          printerName: 'HP LaserJet Pro M12a',
+          authToken: 'UPD-test-token-1234567890abcdef1234',
+          secure: false,
+        );
+
+        expect(result.isOnline, isTrue);
+        expect(result.hostname, 'SERVER-PC-01');
+        expect(result.printerStatus, 'Normal');
+        expect(result.osInfo, 'Microsoft Windows 11');
+      } finally {
+        await server.close(force: true);
+      }
+    });
   });
 }

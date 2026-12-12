@@ -57,9 +57,11 @@ Filename: "sc.exe"; Parameters: "config UniversalPrintAgent binPath= ""{app}\age
 Filename: "sc.exe"; Parameters: "description UniversalPrintAgent ""Provides secure HTTPS local printing, discovery, and device pairing for Universal Print clients."""; Flags: runhidden
 Filename: "sc.exe"; Parameters: "failure UniversalPrintAgent reset= 86400 actions= restart/60000/restart/60000/none/0"; Flags: runhidden
 
-; 2. Add Firewall Rules (LocalSubnet)
-Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""Universal Print Agent HTTPS"" dir=in action=allow protocol=TCP localport=9123 profile=private,domain"; Flags: runhidden
-Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""Universal Print Discovery UDP"" dir=in action=allow protocol=UDP localport=9124 profile=private,domain"; Flags: runhidden
+; 2. Add Firewall Rules (LocalSubnet across all profiles including Public Wi-Fi)
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Universal Print Agent HTTPS"""; Flags: runhidden
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Universal Print Discovery UDP"""; Flags: runhidden
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""Universal Print Agent HTTPS"" dir=in action=allow protocol=TCP localport=9123 remoteip=localsubnet profile=any"; Flags: runhidden
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""Universal Print Discovery UDP"" dir=in action=allow protocol=UDP localport=9124 remoteip=localsubnet profile=any"; Flags: runhidden
 
 ; 3. Start Windows Service
 Filename: "net.exe"; Parameters: "start UniversalPrintAgent"; Flags: runhidden

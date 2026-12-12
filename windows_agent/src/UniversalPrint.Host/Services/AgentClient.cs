@@ -240,13 +240,24 @@ public class AgentClient : IAgentClient
 
         try
         {
-            var pfxPath = Path.Combine(_dataDir, AgentConstants.CertificateFileName);
-            if (File.Exists(pfxPath))
+            var certPaths = new[]
             {
-                var cert = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, "UniversalPrintLocalKey2026!");
-                var hash = cert.GetCertHash(HashAlgorithmName.SHA256);
-                _cachedFingerprint = string.Join(":", hash.Select(b => b.ToString("X2")));
-                return _cachedFingerprint;
+                (Path.Combine(_dataDir, "connector_cert.pfx"), (string?)null),
+                (Path.Combine(_dataDir, AgentConstants.CertificateFileName), "UniversalPrintLocalKey2026!")
+            };
+            foreach (var (pfxPath, password) in certPaths)
+            {
+                if (!File.Exists(pfxPath)) continue;
+                try
+                {
+                    var cert = password == null
+                        ? X509CertificateLoader.LoadPkcs12FromFile(pfxPath, null)
+                        : X509CertificateLoader.LoadPkcs12FromFile(pfxPath, password);
+                    var hash = cert.GetCertHash(HashAlgorithmName.SHA256);
+                    _cachedFingerprint = string.Join(":", hash.Select(b => b.ToString("X2")));
+                    return _cachedFingerprint;
+                }
+                catch { }
             }
         }
         catch { }
@@ -426,7 +437,8 @@ public class AgentClient : IAgentClient
 
         if (!string.IsNullOrEmpty(token))
         {
-            request.Headers.Add("X-Auth-Token", token);
+            request.Headers.Add("X-Print-Auth-Token", token);
+            request.Headers.Add("Authorization", $"Bearer {token}");
         }
 
         var response = await _httpClient.SendAsync(request);

@@ -119,5 +119,27 @@ public class NetworkInfoViewModel : ViewModelBase
 
         CertificateFingerprint = _agentClient.GetCertificateFingerprint();
         StatusMessage = "Network details updated.";
+        _ = RefreshFingerprintAsync();
+    }
+
+    private async Task RefreshFingerprintAsync()
+    {
+        try
+        {
+            var discovery = await _agentClient.GetDiscoveryAsync(HttpsPort);
+            var fp = discovery?.CertificateSha256;
+            if (!string.IsNullOrWhiteSpace(fp))
+            {
+                CertificateFingerprint = fp;
+            }
+            else
+            {
+                CertificateFingerprint = _agentClient.GetCertificateFingerprint();
+            }
+        }
+        catch
+        {
+            // Keep existing value if agent is offline
+        }
     }
 }

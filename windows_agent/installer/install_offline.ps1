@@ -70,8 +70,8 @@ Write-Host "`n[4/5] Configuring Windows Defender Firewall..." -ForegroundColor Y
 netsh.exe advfirewall firewall delete rule name="Universal Print Agent HTTPS" | Out-Null
 netsh.exe advfirewall firewall delete rule name="Universal Print Discovery UDP" | Out-Null
 
-netsh.exe advfirewall firewall add rule name="Universal Print Agent HTTPS" dir=in action=allow protocol=TCP localport=9123 profile=private,domain | Out-Null
-netsh.exe advfirewall firewall add rule name="Universal Print Discovery UDP" dir=in action=allow protocol=UDP localport=9124 profile=private,domain | Out-Null
+netsh.exe advfirewall firewall add rule name="Universal Print Agent HTTPS" dir=in action=allow protocol=TCP localport=9123 remoteip=localsubnet profile=any | Out-Null
+netsh.exe advfirewall firewall add rule name="Universal Print Discovery UDP" dir=in action=allow protocol=UDP localport=9124 remoteip=localsubnet profile=any | Out-Null
 
 # 5. Create Desktop Shortcut
 Write-Host "`n[5/5] Creating Desktop & Start Menu Shortcuts..." -ForegroundColor Yellow
