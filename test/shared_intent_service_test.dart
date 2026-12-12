@@ -1,0 +1,158 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_print/main.dart';
+import 'package:universal_print/services/app_controller.dart';
+import 'package:universal_print/services/app_storage.dart';
+import 'package:universal_print/services/document_service.dart';
+import 'package:universal_print/services/shared_intent_service.dart';
+import 'package:universal_print/theme/app_theme.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('SharedIntentService', () {
+    test('parsePayloads extracts valid file payloads and ignores garbage', () {
+      final parsed = SharedIntentService.parsePayloads([
+        {'name': 'invoice.pdf', 'path': '/tmp/invoice.pdf', 'mimeType': 'application/pdf'},
+        {'name': 'broken.pdf', 'path': '', 'error': 'File exceeds limit'},
+        'invalid-item',
+        {'name': 'missing-path.pdf'},
+      ]);
+
+      expect(parsed.length, 2);
+      expect(parsed[0].name, 'invoice.pdf');
+      expect(parsed[0].path, '/tmp/invoice.pdf');
+      expect(parsed[1].error, 'File exceeds limit');
+    });
+
+    test('resolveDocumentName infers missing extension from MIME type', () {
+      const payload = SharedFilePayload(
+        name: 'WhatsApp Document 2026',
+        path: '/tmp/doc',
+        mimeType: 'application/pdf',
+      );
+      expect(SharedIntentService.resolveDocumentName(payload), 'WhatsApp Document 2026.pdf');
+    });
+
+    test('loadDocuments reads temp file, returns SelectedDocument, and deletes staging file',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp('up_share_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+
+      final tempFile = File('${tempDir.path}/receipt.pdf');
+      await tempFile.writeAsBytes(utf8.encode('%PDF-1.4 shared payload'));
+
+      final docs = await SharedIntentService.loadDocuments([
+        SharedFilePayload(
+          name: 'receipt.pdf',
+          path: tempFile.path,
+          mimeType: 'application/pdf',
+        ),
+      ]);
+
+      expect(docs.length, 1);
+      expect(docs.single.name, 'receipt.pdf');
+      expect(docs.single.extension, 'pdf');
+      expect(await tempFile.exists(), isFalse);
+    });
+
+    test('loadDocuments rejects unsupported extension cleanly', () async {
+      final tempDir = await Directory.systemTemp.createTemp('up_share_bad_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+
+      final tempFile = File('${tempDir.path}/archive.zip');
+      await tempFile.writeAsBytes([1, 2, 3, 4]);
+
+      expect(
+        () => SharedIntentService.loadDocuments([
+          SharedFilePayload(
+            name: 'archive.zip',
+            path: tempFile.path,
+            mimeType: 'application/zip',
+          ),
+        ]),
+        throwsA(isA<UnsupportedError>()),
+      );
+    });
+
+    test('DocumentService.imagesToPdf merges multiple shared photos into a PDF', () async {
+      // Minimal valid 1x1 transparent PNG
+      final tinyPng = Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]);
+
+      final docService = DocumentService();
+      final pdfBytes = await docService.imagesToPdf([tinyPng, tinyPng]);
+      expect(pdfBytes.isNotEmpty, isTrue);
+      expect(ascii.decode(pdfBytes.sublist(0, 5)), '%PDF-');
+    });
+  });
+
+  testWidgets('PrintShell auto-loads initial Android shared PDF and opens Print Options',
+      (tester) async {
+    final sharedFile = File('${Directory.systemTemp.path}/up_Contract_Scan_${DateTime.now().microsecondsSinceEpoch}.pdf');
+    await tester.runAsync(() async {
+      await sharedFile.writeAsBytes(utf8.encode('%PDF-1.4 contract'));
+    });
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        if (await sharedFile.exists()) await sharedFile.delete();
+      });
+    });
+
+    const shareChannel = MethodChannel('universal_print/share');
+    var mockCalled = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      shareChannel,
+      (call) async {
+        if (call.method == 'getInitialSharedFiles') {
+          mockCalled = true;
+          return [
+            {
+              'name': 'Contract_Scan.pdf',
+              'path': sharedFile.path,
+              'mimeType': 'application/pdf',
+            }
+          ];
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(shareChannel, null);
+    });
+
+    final controller = AppController(AppStorage(inMemory: true));
+    await controller.initialize();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PrintShell(controller: controller),
+      ),
+    );
+    for (var i = 0; i < 25; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+      if (await tester.runAsync(sharedFile.exists) == false) break;
+    }
+    await tester.pumpAndSettle();
+
+    expect(mockCalled, isTrue);
+    expect(await tester.runAsync(sharedFile.exists), isFalse);
+    expect(find.text('Contract_Scan.pdf'), findsWidgets);
+    expect(find.text('Print Document'), findsOneWidget);
+  });
+}

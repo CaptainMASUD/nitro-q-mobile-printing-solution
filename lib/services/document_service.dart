@@ -131,6 +131,30 @@ class DocumentService {
     return pdf.save();
   }
 
+  /// Combines multiple raster images (JPG/PNG) into a multi-page PDF.
+  Future<Uint8List> imagesToPdf(
+    List<Uint8List> images, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
+    if (images.isEmpty) {
+      throw const FormatException('No images provided.');
+    }
+    final pdf = pw.Document(compress: true);
+    final pageFormat = options.paperSize.pdfPageFormat(landscape: options.landscape);
+    final fit = options.scaleMode == PrintScaleMode.actual
+        ? pw.BoxFit.scaleDown
+        : pw.BoxFit.contain;
+    for (final data in images) {
+      final memoryImage = pw.MemoryImage(data);
+      pdf.addPage(pw.Page(
+        pageFormat: pageFormat,
+        margin: const pw.EdgeInsets.all(18),
+        build: (_) => pw.Center(child: pw.Image(memoryImage, fit: fit)),
+      ));
+    }
+    return pdf.save();
+  }
+
   Future<Uint8List> _textToPdf(
     String content, {
     PrintJobOptions options = const PrintJobOptions(),

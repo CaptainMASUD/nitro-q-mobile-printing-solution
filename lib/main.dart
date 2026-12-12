@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
@@ -15,6 +16,7 @@ import 'services/app_controller.dart';
 import 'services/document_service.dart';
 import 'services/discovery_service.dart';
 import 'services/ipp_service.dart';
+import 'services/shared_intent_service.dart';
 import 'services/smb_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/host_pairing_helper.dart';
@@ -114,16 +116,20 @@ class _PrintShellState extends State<PrintShell> {
   List<PrinterDevice> discovered = [];
   List<PrintHost> discoveredHosts = [];
   StreamSubscription<dynamic>? _deepLinkSub;
+  StreamSubscription<List<SharedFilePayload>>? _shareSub;
+  List<SharedFilePayload>? _pendingSharedPayloads;
   final DocumentService documents = DocumentService();
   final IppService ipp = IppService();
   final DiscoveryService discovery = DiscoveryService();
   final SmbService smb = SmbService();
+  final SharedIntentService shareIntents = const SharedIntentService();
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerUpdate);
     _initDeepLinks();
+    _initShareIntents();
   }
 
   void _initDeepLinks() {
@@ -134,21 +140,81 @@ class _PrintShellState extends State<PrintShell> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _handleIncomingPairingLink(initial);
           });
+          WidgetsBinding.instance.scheduleFrame();
         }
       } on MissingPluginException {
         // Non-Android or widget tests
       } catch (_) {}
 
-      try {
-        _deepLinkSub = _deepLinkEventChannel.receiveBroadcastStream().listen((event) {
-          if (event is String && event.isNotEmpty && mounted) {
-            _handleIncomingPairingLink(event);
-          }
-        }, onError: (_) {});
-      } on MissingPluginException {
-        // Non-Android or widget tests
-      } catch (_) {}
+      if (Platform.isAndroid) {
+        try {
+          _deepLinkSub = _deepLinkEventChannel.receiveBroadcastStream().listen((event) {
+            if (event is String && event.isNotEmpty && mounted) {
+              _handleIncomingPairingLink(event);
+            }
+          }, onError: (_) {});
+        } on MissingPluginException {
+          // Non-Android or widget tests
+        } catch (_) {}
+      }
     });
+  }
+
+  void _initShareIntents() {
+    Future<void>.microtask(() async {
+      final initial = await shareIntents.getInitialSharedFiles();
+      if (initial.isNotEmpty && mounted) {
+        await _handleSharedPayloads(initial);
+      }
+
+      _shareSub = shareIntents.sharedFilesStream().listen((payloads) {
+        if (payloads.isNotEmpty && mounted) {
+          _handleSharedPayloads(payloads);
+        }
+      }, onError: (_) {});
+    });
+  }
+
+  Future<void> _handleSharedPayloads(List<SharedFilePayload> payloads) async {
+    if (!widget.controller.loaded) {
+      _pendingSharedPayloads = payloads;
+      return;
+    }
+    try {
+      final docs = await SharedIntentService.loadDocuments(payloads);
+      if (docs.isEmpty || !mounted) return;
+
+      SelectedDocument incoming;
+      if (docs.length == 1) {
+        incoming = docs.single;
+      } else {
+        final pdfBytes = await documents.imagesToPdf(
+          docs.map((d) => d.bytes).toList(growable: false),
+        );
+        incoming = SelectedDocument(
+          name: 'Shared_Photos_${docs.length}.pdf',
+          bytes: pdfBytes,
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        selected = incoming;
+        tab = 0;
+      });
+      if (incoming.extension == 'docx') {
+        _notice(
+          'Word file loaded as plain text; export to PDF for exact layout.',
+        );
+      } else {
+        _notice('Loaded "${incoming.name}" — choose print settings.');
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showPrintOptions();
+      });
+    } catch (e) {
+      _notice(_errorText(e));
+    }
   }
 
   Future<void> _handleIncomingPairingLink(String rawLink) async {
@@ -196,12 +262,21 @@ class _PrintShellState extends State<PrintShell> {
   }
 
   void _onControllerUpdate() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    final pendingShare = _pendingSharedPayloads;
+    if (widget.controller.loaded && pendingShare != null) {
+      _pendingSharedPayloads = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleSharedPayloads(pendingShare);
+      });
+    }
   }
 
   @override
   void dispose() {
     _deepLinkSub?.cancel();
+    _shareSub?.cancel();
     widget.controller.removeListener(_onControllerUpdate);
     super.dispose();
   }
