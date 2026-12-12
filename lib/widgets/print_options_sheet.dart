@@ -33,6 +33,7 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   PrintPaperSize _paperSize = PrintPaperSize.a4;
   bool _landscape = false;
   PrintScaleMode _scaleMode = PrintScaleMode.fit;
+  int _photosPerPage = 1;
   final TextEditingController _rangeController = TextEditingController();
   final ValueNotifier<String?> _rangeError = ValueNotifier<String?>(null);
 
@@ -58,6 +59,7 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
         paperSize: _paperSize,
         landscape: _landscape,
         scaleMode: _scaleMode,
+        photosPerPage: widget.document.isPhotoBatch ? _photosPerPage : 1,
       );
     }
 
@@ -67,6 +69,7 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
       paperSize: _paperSize,
       landscape: _landscape,
       scaleMode: _scaleMode,
+      photosPerPage: widget.document.isPhotoBatch ? _photosPerPage : 1,
     );
   }
 
@@ -221,9 +224,11 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Icon(
-                        doc.extension == 'pdf'
-                            ? Icons.picture_as_pdf_rounded
-                            : Icons.description_rounded,
+                        doc.isPhotoBatch
+                            ? Icons.photo_library_rounded
+                            : (doc.extension == 'pdf'
+                                ? Icons.picture_as_pdf_rounded
+                                : Icons.description_rounded),
                         color: doc.extension == 'pdf'
                             ? const Color(0xFFEF4444)
                             : brand,
@@ -246,7 +251,7 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${doc.typeLabel} • ${(doc.bytes.length / 1024).toStringAsFixed(1)} KB',
+                            '${doc.typeLabel} • ${(doc.sizeBytes / 1024).toStringAsFixed(1)} KB',
                             style: TextStyle(
                               fontSize: 11,
                               color: colors.onSurfaceVariant,
@@ -358,6 +363,32 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    // Multi-photo grid selector (only when multiple photos loaded)
+                    if (doc.isPhotoBatch) ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Grid',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          for (final count in const [1, 2, 4])
+                            _chip(
+                              label: '$count / page',
+                              selected: _photosPerPage == count,
+                              onTap: () => setState(() => _photosPerPage = count),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     // Pages selector
                     Wrap(
                       spacing: 6,

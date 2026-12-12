@@ -195,5 +195,76 @@ void main() {
       expect(pdfBytes.isNotEmpty, isTrue);
       expect(ascii.decode(pdfBytes.sublist(0, 5)), '%PDF-');
     });
+
+    test('extractDocxText formats headings, lists, and tables clearly', () {
+      final docxBytes = _createMockDocx(
+        '<w:p>'
+        '  <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+        '  <w:r><w:t>Monthly Report</w:t></w:r>'
+        '</w:p>'
+        '<w:p>'
+        '  <w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr>'
+        '  <w:r><w:t>First item</w:t></w:r>'
+        '</w:p>'
+        '<w:tbl>'
+        '  <w:tr>'
+        '    <w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc>'
+        '    <w:tc><w:p><w:r><w:t>Qty</w:t></w:r></w:p></w:tc>'
+        '  </w:tr>'
+        '</w:tbl>',
+      );
+
+      final text = DocumentService.extractDocxText(docxBytes);
+      expect(text, contains('Monthly Report'));
+      expect(text, contains('* First item'));
+      expect(text, contains('Item  |  Qty'));
+    });
+
+    test('inspectDocumentWarning catches Bengali DOCX and plain DOCX caveats upfront', () {
+      final bengaliTxt = SelectedDocument(
+        name: 'note.txt',
+        bytes: Uint8List.fromList(utf8.encode('বাংলা টেক্সট')),
+      );
+      final warningTxt = DocumentService.inspectDocumentWarning(bengaliTxt);
+      expect(warningTxt, contains('Bengali text detected'));
+
+      final normalDocx = SelectedDocument(
+        name: 'ok.docx',
+        bytes: _createMockDocx('<w:p><w:r><w:t>Hello</w:t></w:r></w:p>'),
+      );
+      final warningDocx = DocumentService.inspectDocumentWarning(normalDocx);
+      expect(warningDocx, contains('text structure only'));
+    });
+
+    test('imagesToPdf renders 2-up and 4-up multi-photo grids into valid PDFs', () async {
+      final tinyPng = Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]);
+      final docService = DocumentService();
+      final batchDoc = SelectedDocument(
+        name: '3 Photos',
+        bytes: tinyPng,
+        photoBatch: [tinyPng, tinyPng, tinyPng],
+      );
+      expect(batchDoc.isPhotoBatch, isTrue);
+      expect(batchDoc.sizeBytes, tinyPng.length * 3);
+
+      final pdf2 = await docService.asPdf(
+        batchDoc,
+        options: const PrintJobOptions(photosPerPage: 2),
+      );
+      expect(ascii.decode(pdf2.sublist(0, 5)), '%PDF-');
+
+      final pdf4 = await docService.asPdf(
+        batchDoc,
+        options: const PrintJobOptions(photosPerPage: 4, landscape: true),
+      );
+      expect(ascii.decode(pdf4.sublist(0, 5)), '%PDF-');
+    });
   });
 }

@@ -57,6 +57,7 @@ class PrintJobOptions {
     this.paperSize = PrintPaperSize.a4,
     this.landscape = false,
     this.scaleMode = PrintScaleMode.fit,
+    this.photosPerPage = 1,
   }) : assert(copies >= 1 && copies <= 99);
 
   final int copies;
@@ -64,6 +65,7 @@ class PrintJobOptions {
   final PrintPaperSize paperSize;
   final bool landscape;
   final PrintScaleMode scaleMode;
+  final int photosPerPage;
 
   static final RegExp _singlePageRe = RegExp(r'^(\d+)$');
   static final RegExp _rangeRe = RegExp(r'^(\d+)\s*-\s*(\d+)$');
@@ -80,7 +82,8 @@ class PrintJobOptions {
     final pagesLabel =
         isAllPages ? 'All pages' : 'Pages ${normalizedPageRange.isEmpty ? pageRange.trim() : normalizedPageRange}';
     final orientLabel = landscape ? 'Landscape' : 'Portrait';
-    return '$copyLabel • $pagesLabel • ${paperSize.label} • $orientLabel';
+    final gridLabel = photosPerPage > 1 ? ' • ${photosPerPage}x grid' : '';
+    return '$copyLabel • $pagesLabel • ${paperSize.label} • $orientLabel$gridLabel';
   }
 
   /// Parses a user-entered page range such as `1-3, 5, 7-9`.
@@ -143,13 +146,17 @@ class PrintJobOptions {
     PrintPaperSize? paperSize,
     bool? landscape,
     PrintScaleMode? scaleMode,
+    int? photosPerPage,
   }) {
+    final effectivePhotos = photosPerPage ?? this.photosPerPage;
     return PrintJobOptions(
       copies: (copies ?? this.copies).clamp(1, 99),
       pageRange: pageRange ?? this.pageRange,
       paperSize: paperSize ?? this.paperSize,
       landscape: landscape ?? this.landscape,
       scaleMode: scaleMode ?? this.scaleMode,
+      photosPerPage:
+          (effectivePhotos == 2 || effectivePhotos == 4) ? effectivePhotos : 1,
     );
   }
 
@@ -160,7 +167,8 @@ class PrintJobOptions {
       other.normalizedPageRange == normalizedPageRange &&
       other.paperSize == paperSize &&
       other.landscape == landscape &&
-      other.scaleMode == scaleMode;
+      other.scaleMode == scaleMode &&
+      other.photosPerPage == photosPerPage;
 
   @override
   int get hashCode => Object.hash(
@@ -169,5 +177,6 @@ class PrintJobOptions {
         paperSize,
         landscape,
         scaleMode,
+        photosPerPage,
       );
 }

@@ -8,17 +8,36 @@ import 'package:xml/xml.dart';
 import '../models/print_job_options.dart';
 
 class SelectedDocument {
-  SelectedDocument({required this.name, required this.bytes});
+  SelectedDocument({
+    required this.name,
+    required this.bytes,
+    List<Uint8List>? photoBatch,
+  }) : photoBatch = photoBatch ?? const [];
+
   final String name;
   final Uint8List bytes;
-  String get extension => name.split('.').last.toLowerCase();
-  String get typeLabel => switch (extension) {
-        'pdf' => 'PDF document',
-        'jpg' || 'jpeg' || 'png' => 'Image',
-        'docx' => 'Word document (text-only conversion)',
-        'txt' || 'csv' => 'Text document',
-        _ => 'File',
-      };
+  final List<Uint8List> photoBatch;
+
+  bool get isPhotoBatch => photoBatch.length > 1;
+
+  int get sizeBytes => photoBatch.isNotEmpty
+      ? photoBatch.fold<int>(0, (sum, item) => sum + item.length)
+      : bytes.length;
+
+  String get extension => isPhotoBatch ? 'photos' : name.split('.').last.toLowerCase();
+
+  String get typeLabel {
+    if (isPhotoBatch) {
+      return '${photoBatch.length} photos (Print grid)';
+    }
+    return switch (extension) {
+      'pdf' => 'PDF document',
+      'jpg' || 'jpeg' || 'png' => 'Image',
+      'docx' => 'Word document (text-only conversion)',
+      'txt' || 'csv' => 'Text document',
+      _ => 'File',
+    };
+  }
 }
 
 class DocumentService {
@@ -82,10 +101,74 @@ class DocumentService {
     return SelectedDocument(name: f.name, bytes: data);
   }
 
+  /// Picks one or multiple photos (JPG/PNG) for collage / multi-photo grid printing.
+  Future<SelectedDocument?> chooseMultiplePhotos() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png'],
+      allowMultiple: true,
+      withData: false,
+    );
+    if (result == null || result.files.isEmpty) return null;
+
+    final photos = <Uint8List>[];
+    var totalBytes = 0;
+    for (final f in result.files.take(24)) {
+      Uint8List data;
+      if (f.bytes != null) {
+        data = f.bytes!;
+      } else if (f.path != null) {
+        data = await File(f.path!).readAsBytes();
+      } else {
+        continue;
+      }
+      if (data.isEmpty) continue;
+      totalBytes += data.length;
+      if (totalBytes > 35 * 1024 * 1024) {
+        throw const FormatException('Combined photo size exceeds 35 MB.');
+      }
+      photos.add(data);
+    }
+
+    if (photos.isEmpty) {
+      throw const FormatException('No readable photos were selected.');
+    }
+    if (photos.length == 1) {
+      return SelectedDocument(name: result.files.first.name, bytes: photos.single);
+    }
+    return SelectedDocument(
+      name: '${photos.length} Photos',
+      bytes: photos.first,
+      photoBatch: photos,
+    );
+  }
+
+  /// Checks upfront if a selected document has formatting or complex-script caveats.
+  static String? inspectDocumentWarning(SelectedDocument document) {
+    try {
+      if (document.extension == 'txt' || document.extension == 'csv') {
+        final text = utf8.decode(document.bytes, allowMalformed: true);
+        if (containsBengali(text)) {
+          return 'Bengali text detected: export to PDF from Docs/Notes first so conjunct letters shape properly.';
+        }
+      } else if (document.extension == 'docx') {
+        final text = extractDocxText(document.bytes);
+        if (containsBengali(text)) {
+          return 'Bengali text detected inside DOCX: export to PDF from Word or Google Docs first.';
+        }
+        return 'DOCX prints text structure only; for exact fonts, tables, or images export as PDF.';
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<Uint8List> asPdf(
     SelectedDocument document, {
     PrintJobOptions options = const PrintJobOptions(),
   }) async {
+    if (document.isPhotoBatch) {
+      return imagesToPdf(document.photoBatch, options: options);
+    }
     switch (document.extension) {
       case 'pdf':
         if (document.bytes.length < 5 ||
@@ -131,7 +214,7 @@ class DocumentService {
     return pdf.save();
   }
 
-  /// Combines multiple raster images (JPG/PNG) into a multi-page PDF.
+  /// Combines multiple raster images (JPG/PNG) into a single or multi-up grid PDF.
   Future<Uint8List> imagesToPdf(
     List<Uint8List> images, {
     PrintJobOptions options = const PrintJobOptions(),
@@ -144,12 +227,70 @@ class DocumentService {
     final fit = options.scaleMode == PrintScaleMode.actual
         ? pw.BoxFit.scaleDown
         : pw.BoxFit.contain;
-    for (final data in images) {
-      final memoryImage = pw.MemoryImage(data);
+    final perPage = (options.photosPerPage == 2 || options.photosPerPage == 4)
+        ? options.photosPerPage
+        : 1;
+
+    if (perPage == 1) {
+      for (final data in images) {
+        final memoryImage = pw.MemoryImage(data);
+        pdf.addPage(pw.Page(
+          pageFormat: pageFormat,
+          margin: const pw.EdgeInsets.all(18),
+          build: (_) => pw.Center(child: pw.Image(memoryImage, fit: fit)),
+        ));
+      }
+      return pdf.save();
+    }
+
+    for (var i = 0; i < images.length; i += perPage) {
+      final chunk = images.sublist(i, (i + perPage).clamp(0, images.length));
+      final pageImages = chunk.map(pw.MemoryImage.new).toList(growable: false);
+
       pdf.addPage(pw.Page(
         pageFormat: pageFormat,
         margin: const pw.EdgeInsets.all(18),
-        build: (_) => pw.Center(child: pw.Image(memoryImage, fit: fit)),
+        build: (_) {
+          if (perPage == 2) {
+            final children = [
+              for (var idx = 0; idx < 2; idx++)
+                pw.Expanded(
+                  child: idx < pageImages.length
+                      ? pw.Padding(
+                          padding: const pw.EdgeInsets.all(5),
+                          child: pw.Center(
+                            child: pw.Image(pageImages[idx], fit: fit),
+                          ),
+                        )
+                      : pw.SizedBox(),
+                ),
+            ];
+            return options.landscape
+                ? pw.Row(children: children)
+                : pw.Column(children: children);
+          }
+
+          // 4-up 2x2 grid
+          pw.Widget buildCell(int index) {
+            return pw.Expanded(
+              child: index < pageImages.length
+                  ? pw.Padding(
+                      padding: const pw.EdgeInsets.all(5),
+                      child: pw.Center(
+                        child: pw.Image(pageImages[index], fit: fit),
+                      ),
+                    )
+                  : pw.SizedBox(),
+            );
+          }
+
+          return pw.Column(
+            children: [
+              pw.Expanded(child: pw.Row(children: [buildCell(0), buildCell(1)])),
+              pw.Expanded(child: pw.Row(children: [buildCell(2), buildCell(3)])),
+            ],
+          );
+        },
       ));
     }
     return pdf.save();
@@ -213,31 +354,61 @@ class DocumentService {
         throw const FormatException('Word document is unreadable.');
       }
       final xml = XmlDocument.parse(utf8.decode(data, allowMalformed: true));
+      final body = xml.descendants.whereType<XmlElement>().firstWhere(
+            (n) => n.name.local == 'body',
+            orElse: () => xml.rootElement,
+          );
       final buffer = StringBuffer();
-      for (final paragraph in xml.descendants.whereType<XmlElement>().where(
-        (node) => node.name.local == 'p',
-      )) {
-        final pBuffer = StringBuffer();
-        for (final elem in paragraph.descendants.whereType<XmlElement>()) {
-          switch (elem.name.local) {
-            case 't':
-              pBuffer.write(elem.innerText);
-              break;
-            case 'tab':
-              pBuffer.write('    ');
-              break;
-            case 'br':
-            case 'cr':
-              pBuffer.writeln();
-              break;
-            case 'noBreakHyphen':
-              pBuffer.write('-');
-              break;
-          }
+
+      void appendParagraph(XmlElement paragraph) {
+        final pPr = paragraph.childElements.firstWhere(
+          (e) => e.name.local == 'pPr',
+          orElse: () => XmlElement(XmlName('empty')),
+        );
+        final isHeading = pPr.descendants.whereType<XmlElement>().any((e) {
+          if (e.name.local != 'pStyle') return false;
+          final val = (e.getAttribute('val') ?? e.getAttribute('w:val') ?? '').toLowerCase();
+          return val.contains('heading') || val == 'title' || val == 'subtitle';
+        });
+        final isListItem = pPr.childElements.any((e) => e.name.local == 'numPr');
+
+        final lineText = _extractParagraphRuns(paragraph);
+        if (lineText.isEmpty) return;
+        if (isHeading && buffer.isNotEmpty) {
+          buffer.writeln();
         }
-        final line = pBuffer.toString().trimRight();
-        if (line.isNotEmpty) {
-          buffer.writeln(line);
+        if (isListItem) {
+          buffer.write('* ');
+        }
+        buffer.writeln(lineText);
+      }
+
+      for (final node in body.childElements) {
+        if (node.name.local == 'p') {
+          appendParagraph(node);
+        } else if (node.name.local == 'tbl') {
+          for (final row in node.childElements.where((e) => e.name.local == 'tr')) {
+            final cells = <String>[];
+            for (final cell in row.childElements.where((e) => e.name.local == 'tc')) {
+              final cellLines = cell.childElements
+                  .where((e) => e.name.local == 'p')
+                  .map(_extractParagraphRuns)
+                  .where((s) => s.isNotEmpty)
+                  .toList();
+              cells.add(cellLines.join(' '));
+            }
+            final nonEmpty = cells.where((c) => c.isNotEmpty).toList();
+            if (nonEmpty.isNotEmpty) {
+              buffer.writeln(nonEmpty.join('  |  '));
+            }
+          }
+          buffer.writeln();
+        } else {
+          for (final p in node.descendants.whereType<XmlElement>().where(
+                (e) => e.name.local == 'p',
+              )) {
+            appendParagraph(p);
+          }
         }
       }
       return buffer.toString();
@@ -246,5 +417,27 @@ class DocumentService {
     } catch (e) {
       throw FormatException('Cannot read Word document: $e');
     }
+  }
+
+  static String _extractParagraphRuns(XmlElement paragraph) {
+    final pBuffer = StringBuffer();
+    for (final elem in paragraph.descendants.whereType<XmlElement>()) {
+      switch (elem.name.local) {
+        case 't':
+          pBuffer.write(elem.innerText);
+          break;
+        case 'tab':
+          pBuffer.write('    ');
+          break;
+        case 'br':
+        case 'cr':
+          pBuffer.writeln();
+          break;
+        case 'noBreakHyphen':
+          pBuffer.write('-');
+          break;
+      }
+    }
+    return pBuffer.toString().trimRight();
   }
 }

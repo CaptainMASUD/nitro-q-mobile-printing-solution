@@ -240,13 +240,24 @@ class _PrintShellState extends State<PrintShell> {
       if (docs.length == 1) {
         incoming = docs.single;
       } else {
-        final pdfBytes = await documents.imagesToPdf(
-          docs.map((d) => d.bytes).toList(growable: false),
+        final allImages = docs.every(
+          (d) => d.extension == 'jpg' || d.extension == 'jpeg' || d.extension == 'png',
         );
-        incoming = SelectedDocument(
-          name: 'Shared_Photos_${docs.length}.pdf',
-          bytes: pdfBytes,
-        );
+        if (allImages) {
+          incoming = SelectedDocument(
+            name: '${docs.length} Shared Photos',
+            bytes: docs.first.bytes,
+            photoBatch: docs.map((d) => d.bytes).toList(growable: false),
+          );
+        } else {
+          final pdfBytes = await documents.imagesToPdf(
+            docs.map((d) => d.bytes).toList(growable: false),
+          );
+          incoming = SelectedDocument(
+            name: 'Shared_Photos_${docs.length}.pdf',
+            bytes: pdfBytes,
+          );
+        }
       }
 
       if (!mounted) return;
@@ -254,10 +265,9 @@ class _PrintShellState extends State<PrintShell> {
         selected = incoming;
         tab = 0;
       });
-      if (incoming.extension == 'docx') {
-        _notice(
-          'Word file loaded as plain text; export to PDF for exact layout.',
-        );
+      final warning = DocumentService.inspectDocumentWarning(incoming);
+      if (warning != null) {
+        _notice(warning);
       } else {
         _notice('Loaded "${incoming.name}" — choose print settings.');
       }
@@ -390,8 +400,22 @@ class _PrintShellState extends State<PrintShell> {
       final document = await documents.choose();
       if (document == null) return;
       setState(() => selected = document);
-      if (document.extension == 'docx') {
-        _notice('Word files are converted to plain text; for exact formatting export as PDF first.');
+      final warning = DocumentService.inspectDocumentWarning(document);
+      if (warning != null) {
+        _notice(warning);
+      }
+    } catch (e) {
+      _notice(_errorText(e));
+    }
+  }
+
+  Future<void> _pickPhotos() async {
+    try {
+      final document = await documents.chooseMultiplePhotos();
+      if (document == null) return;
+      setState(() => selected = document);
+      if (document.isPhotoBatch) {
+        _notice('Loaded ${document.photoBatch.length} photos — pick 1, 2, or 4 per page in Print.');
       }
     } catch (e) {
       _notice(_errorText(e));
@@ -1556,6 +1580,8 @@ class _PrintShellState extends State<PrintShell> {
 
         // 5. Print Documents Banner Card
         _buildPrintDocumentsBanner(isDark, colors),
+        const SizedBox(height: 10),
+        _buildMultiPhotoBanner(isDark, colors),
       ],
       ),
     );
@@ -2040,6 +2066,8 @@ class _PrintShellState extends State<PrintShell> {
 
   Widget _buildSelectedDocCard(bool isDark, ColorScheme colors) {
     if (selected == null) return const SizedBox.shrink();
+    final doc = selected!;
+    final warning = DocumentService.inspectDocumentWarning(doc);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -2065,14 +2093,18 @@ class _PrintShellState extends State<PrintShell> {
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  color: selected!.extension == 'pdf'
+                  color: doc.extension == 'pdf'
                       ? const Color(0xFFEF4444).withValues(alpha: 0.12)
                       : _brand.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
-                  selected!.extension == 'pdf' ? Icons.picture_as_pdf_rounded : Icons.description_rounded,
-                  color: selected!.extension == 'pdf' ? const Color(0xFFEF4444) : _brand,
+                  doc.isPhotoBatch
+                      ? Icons.photo_library_rounded
+                      : (doc.extension == 'pdf'
+                          ? Icons.picture_as_pdf_rounded
+                          : Icons.description_rounded),
+                  color: doc.extension == 'pdf' ? const Color(0xFFEF4444) : _brand,
                   size: 24,
                 ),
               ),
@@ -2082,14 +2114,14 @@ class _PrintShellState extends State<PrintShell> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      selected!.name,
+                      doc.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${selected!.typeLabel} • ${(selected!.bytes.length / 1024).toStringAsFixed(1)} KB',
+                      '${doc.typeLabel} • ${(doc.sizeBytes / 1024).toStringAsFixed(1)} KB',
                       style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
                     ),
                   ],
@@ -2102,6 +2134,42 @@ class _PrintShellState extends State<PrintShell> {
               ),
             ],
           ),
+          if (warning != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: isDark ? 0.16 : 0.10),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      warning,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.3,
+                        color: isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
@@ -2193,6 +2261,72 @@ class _PrintShellState extends State<PrintShell> {
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMultiPhotoBanner(bool isDark, ColorScheme colors) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: busy ? null : _pickPhotos,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(
+            color: AppColors.cardFill(isDark),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.cardBorder(isDark)),
+            boxShadow: AppColors.subtleShadows(isDark),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5CF6).withValues(alpha: isDark ? 0.22 : 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.photo_library_rounded,
+                  color: Color(0xFF7C3AED),
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Print Multiple Photos',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '1, 2, or 4 photos per page grid',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colors.onSurfaceVariant,
+                size: 22,
               ),
             ],
           ),

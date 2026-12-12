@@ -121,4 +121,44 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('PrintOptionsSheet shows Grid selector for multi-photo batches', (tester) async {
+    PrintJobOptions? chosen;
+    final photoBatch = SelectedDocument(
+      name: '4 Photos',
+      bytes: Uint8List.fromList([1, 2, 3]),
+      photoBatch: [
+        Uint8List.fromList([1, 2, 3]),
+        Uint8List.fromList([4, 5, 6]),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: PrintOptionsSheet(
+            document: photoBatch,
+            printers: const [samplePrinter],
+            onSelectSystem: (opts) => chosen = opts,
+            onSelectPrinter: (_, __) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Grid'), findsOneWidget);
+    expect(find.text('1 / page'), findsOneWidget);
+    expect(find.text('2 / page'), findsOneWidget);
+    expect(find.text('4 / page'), findsOneWidget);
+
+    await tester.tap(find.text('4 / page'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Android print service'));
+    await tester.tap(find.text('Android print service'));
+    await tester.pumpAndSettle();
+
+    expect(chosen?.photosPerPage, 4);
+  });
 }
