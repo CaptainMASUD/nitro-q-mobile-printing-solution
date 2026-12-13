@@ -211,6 +211,158 @@ class AppController extends ChangeNotifier {
     return paired;
   }
 
+  /// Returns true for built-in Windows virtual/software queues that should not
+  /// clutter user printer lists when physical printers exist.
+  static bool isVirtualWindowsQueue(String name) {
+    final lower = name.trim().toLowerCase();
+    return lower.contains('microsoft print to pdf') ||
+        lower.contains('microsoft xps document writer') ||
+        lower.contains('onenote') ||
+        lower == 'fax';
+  }
+
+  /// Automatically adds or refreshes physical printers reported by [host],
+  /// assigning a default printer if none is configured yet.
+  Future<List<PrinterDevice>> syncPrintersFromHost(PrintHost host) async {
+    final hardwareQueues = host.discoveredPrinters
+        .where((q) => !isVirtualWindowsQueue(q.name))
+        .toList();
+    if (hardwareQueues.isEmpty) return const [];
+
+    final synced = <PrinterDevice>[];
+    final hadDefaultBefore = defaultPrinterId != null &&
+        printers.any((p) => p.id == defaultPrinterId);
+    String? preferredDefaultId;
+
+    for (var i = 0; i < hardwareQueues.length; i++) {
+      final q = hardwareQueues[i];
+      final share =
+          (q.shareName?.trim().isNotEmpty == true) ? q.shareName!.trim() : q.name;
+      final existingIdx = printers.indexWhere((saved) {
+        if (saved.isIpp) return false;
+        final sameHost = (saved.hostId != null && saved.hostId == host.id) ||
+            saved.host.trim().toLowerCase() == host.host.trim().toLowerCase();
+        if (!sameHost) return false;
+        return saved.shareName.trim().toLowerCase() == share.toLowerCase() ||
+            saved.name.trim().toLowerCase() == q.name.trim().toLowerCase();
+      });
+
+      final effectiveToken =
+          host.authToken.isNotEmpty ? host.authToken : null;
+      final PrinterDevice target;
+      if (existingIdx >= 0) {
+        final current = printers[existingIdx];
+        target = current.copyWith(
+          host: host.host,
+          shareName: share,
+          useConnector: true,
+          connectorPort: host.port,
+          connectorSecure: host.secure,
+          connectorCertificateSha256: host.certificateSha256,
+          hostId: host.id,
+          authToken: effectiveToken ?? current.authToken,
+        );
+      } else {
+        final safeKey = share.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_');
+        target = PrinterDevice(
+          id: 'win_${host.id}_${safeKey}_$i',
+          name: q.name,
+          host: host.host,
+          port: 445,
+          type: PrinterType.windowsConnector,
+          shareName: share,
+          useConnector: true,
+          connectorPort: host.port,
+          connectorSecure: host.secure,
+          connectorCertificateSha256: host.certificateSha256,
+          hostId: host.id,
+          authToken: effectiveToken,
+        );
+      }
+
+      await savePrinter(target);
+      final savedRecord = printers.firstWhere(
+        (p) =>
+            !p.isIpp &&
+            p.host.trim().toLowerCase() == target.host.trim().toLowerCase() &&
+            p.shareName.trim().toLowerCase() ==
+                target.shareName.trim().toLowerCase(),
+        orElse: () => target,
+      );
+      printerOnlineStatus[savedRecord.id] =
+          !q.status.toLowerCase().contains('offline');
+      printerStatusLabel[savedRecord.id] =
+          q.status.isNotEmpty ? q.status : 'Ready';
+      synced.add(savedRecord);
+
+      if (q.isDefault || preferredDefaultId == null) {
+        preferredDefaultId = savedRecord.id;
+      }
+    }
+
+    if (preferredDefaultId != null &&
+        (!hadDefaultBefore ||
+            defaultPrinterId == null ||
+            !printers.any((p) => p.id == defaultPrinterId))) {
+      await setDefaultPrinter(preferredDefaultId);
+    }
+
+    return synced;
+  }
+
+  /// Matches LAN UDP beacons against paired hosts by pinned SHA-256 certificate
+  /// and automatically updates rotated DHCP IP addresses and ports.
+  Future<int> reconcileDiscoveredHosts(List<PrintHost> beacons) async {
+    var updatedCount = 0;
+    var printersChanged = false;
+
+    for (final beacon in beacons) {
+      final fp = beacon.certificateSha256.trim().toLowerCase();
+      if (fp.isEmpty) continue;
+
+      final hostIdx = hosts.indexWhere(
+        (h) => h.certificateSha256.trim().toLowerCase() == fp,
+      );
+      if (hostIdx < 0) continue;
+
+      final existing = hosts[hostIdx];
+      if (existing.host == beacon.host && existing.port == beacon.port) {
+        continue;
+      }
+
+      final oldHostIp = existing.host;
+      final oldPort = existing.port;
+      hosts[hostIdx] = existing.copyWith(
+        host: beacon.host,
+        port: beacon.port,
+      );
+      updatedCount++;
+
+      for (var i = 0; i < printers.length; i++) {
+        final p = printers[i];
+        if (p.isIpp) continue;
+        final matchesHost = p.hostId == existing.id ||
+            (p.host == oldHostIp && p.connectorPort == oldPort);
+        if (matchesHost) {
+          printers[i] = p.copyWith(
+            host: beacon.host,
+            connectorPort: beacon.port,
+            hostId: existing.id,
+          );
+          printersChanged = true;
+        }
+      }
+    }
+
+    if (updatedCount > 0) {
+      final writes = <Future<void>>[storage.saveHosts(hosts)];
+      if (printersChanged) writes.add(storage.savePrinters(printers));
+      await Future.wait(writes);
+      notifyListeners();
+    }
+    return updatedCount;
+  }
+
   Future<void> updateHostStatus(
     String id,
     HostHealthStatus status, {

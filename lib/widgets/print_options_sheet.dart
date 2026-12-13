@@ -17,11 +17,13 @@ class PrintOptionsSheet extends StatefulWidget {
     required this.printers,
     required this.onSelectSystem,
     required this.onSelectPrinter,
+    this.defaultPrinterId,
     this.onPreview,
   });
 
   final SelectedDocument document;
   final List<PrinterDevice> printers;
+  final String? defaultPrinterId;
   final void Function(PrintJobOptions options) onSelectSystem;
   final void Function(PrinterDevice printer, PrintJobOptions options)
       onSelectPrinter;
@@ -615,16 +617,11 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                 ),
               ),
               const SizedBox(height: 10),
-              FeatureCard(
-                icon: Icons.phone_android_rounded,
-                title: 'Android print service',
-                subtitle: 'System print spooler',
-                onTap: _pickSystem,
-                tint: const Color(0xFF10B981),
-              ),
-              const SizedBox(height: 10),
-              if (widget.printers.isNotEmpty)
-                for (final printer in widget.printers)
+              if (widget.printers.isNotEmpty) ...[
+                for (final printer in [
+                  ...widget.printers.where((p) => p.id == widget.defaultPrinterId),
+                  ...widget.printers.where((p) => p.id != widget.defaultPrinterId),
+                ])
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: FeatureCard(
@@ -632,24 +629,32 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                           ? Icons.print_rounded
                           : Icons.desktop_windows_rounded,
                       title: printer.name,
-                      subtitle: printer.isIpp
-                          ? '${printer.host}:${printer.port} • IPP PDF'
-                          : '${printer.host} • ${printer.useConnector ? 'Windows Agent' : 'SMB Spooler'}',
-                      tint: printer.isIpp ? brand : const Color(0xFF0078D4),
+                      subtitle:
+                          '${printer.id == widget.defaultPrinterId ? 'Default • ' : ''}${printer.isIpp ? '${printer.host}:${printer.port} • IPP PDF' : '${printer.host} • ${printer.useConnector ? 'Windows Agent' : 'SMB Spooler'}'}',
+                      tint: printer.id == widget.defaultPrinterId
+                          ? const Color(0xFF10B981)
+                          : (printer.isIpp ? brand : const Color(0xFF0078D4)),
                       onTap: () => _pickPrinter(printer),
                     ),
-                  )
-              else
+                  ),
+              ] else
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    'No saved printers yet. Add one in the Printers tab.',
+                    'No saved printers yet. Use Android print service or add one in Printers.',
                     style: TextStyle(
                       color: colors.onSurfaceVariant,
                       fontSize: 12,
                     ),
                   ),
                 ),
+              FeatureCard(
+                icon: Icons.phone_android_rounded,
+                title: 'Android print service',
+                subtitle: 'System print spooler',
+                onTap: _pickSystem,
+                tint: const Color(0xFF64748B),
+              ),
             ],
           ),
         ),

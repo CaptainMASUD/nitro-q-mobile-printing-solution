@@ -124,6 +124,7 @@ class _PrintShellState extends State<PrintShell> {
   List<SharedFilePayload>? _pendingSharedPayloads;
   bool _disposed = false;
   bool _didInitialStatusProbe = false;
+  bool _didInitialAutoScan = false;
   final DocumentService documents = DocumentService();
   final IppService ipp = IppService();
   final DiscoveryService discovery = DiscoveryService();
@@ -137,6 +138,7 @@ class _PrintShellState extends State<PrintShell> {
     _initDeepLinks();
     _initShareIntents();
     _maybeScheduleInitialStatusRefresh();
+    _maybeScheduleInitialAutoDiscovery();
   }
 
   void _maybeScheduleInitialStatusRefresh() {
@@ -150,6 +152,23 @@ class _PrintShellState extends State<PrintShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_disposed) {
         _refreshPrintersStatus();
+      }
+    });
+  }
+
+  void _maybeScheduleInitialAutoDiscovery() {
+    if (_didInitialAutoScan ||
+        widget.controller.storage.isInMemory ||
+        !widget.controller.loaded) {
+      return;
+    }
+    final needsScan = widget.controller.printers.isEmpty ||
+        widget.controller.hosts.any((h) => !h.isOnline);
+    if (!needsScan) return;
+    _didInitialAutoScan = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_disposed) {
+        _scan(silent: true);
       }
     });
   }
@@ -283,6 +302,23 @@ class _PrintShellState extends State<PrintShell> {
     }
   }
 
+  Future<void> _onHostPaired(PrintHost paired) async {
+    final synced = await widget.controller.syncPrintersFromHost(paired);
+    if (!mounted) return;
+    if (synced.isNotEmpty) {
+      _notice(
+        synced.length == 1
+            ? 'Connected to ${paired.name} • Ready: ${synced.first.name}'
+            : 'Connected to ${paired.name} • Auto-added ${synced.length} printers!',
+      );
+      return;
+    }
+    _notice(
+      'Paired with ${paired.name}. Found ${paired.discoveredPrinters.length} queue(s).',
+    );
+    _openPrintHosts(initialBrowseHost: paired);
+  }
+
   Future<void> _handleIncomingPairingLink(String rawLink) async {
     final paired = await HostPairingHelper.handlePairingLink(
       context,
@@ -291,46 +327,14 @@ class _PrintShellState extends State<PrintShell> {
       connector: smb.connector,
     );
     if (paired == null || !mounted) return;
-
-    // Auto-add discovered printer queues if none saved for this host yet
-    var autoAdded = 0;
-    for (final q in paired.discoveredPrinters) {
-      final exists = widget.controller.printers.any(
-        (saved) =>
-            saved.host.toLowerCase() == paired.host.toLowerCase() &&
-            (saved.shareName.toLowerCase() == (q.shareName ?? q.name).toLowerCase() ||
-                saved.name.toLowerCase() == q.name.toLowerCase()),
-      );
-      if (!exists && q.isDefault) {
-        await widget.controller.savePrinter(PrinterDevice(
-          id: DateTime.now().microsecondsSinceEpoch.toString(),
-          name: q.name,
-          host: paired.host,
-          port: 445,
-          type: PrinterType.smb,
-          shareName: (q.shareName?.isNotEmpty == true) ? q.shareName! : q.name,
-          useConnector: true,
-          connectorPort: paired.port,
-          connectorSecure: paired.secure,
-          connectorCertificateSha256: paired.certificateSha256,
-          hostId: paired.id,
-          authToken: paired.authToken,
-        ));
-        autoAdded++;
-      }
-    }
-    _notice(
-      autoAdded > 0
-          ? 'Paired with ${paired.name} and added default printer!'
-          : 'Paired securely with ${paired.name}. Found ${paired.discoveredPrinters.length} queue(s).',
-    );
-    _openPrintHosts();
+    await _onHostPaired(paired);
   }
 
   void _onControllerUpdate() {
     if (!mounted) return;
     setState(() {});
     _maybeScheduleInitialStatusRefresh();
+    _maybeScheduleInitialAutoDiscovery();
     final pendingShare = _pendingSharedPayloads;
     if (widget.controller.loaded && pendingShare != null) {
       _pendingSharedPayloads = null;
@@ -372,10 +376,7 @@ class _PrintShellState extends State<PrintShell> {
       connector: smb.connector,
     );
     if (paired == null || !mounted) return;
-    _notice(
-      'Connected to ${paired.name}! Found ${paired.discoveredPrinters.length} printer queue(s).',
-    );
-    _openPrintHosts(initialBrowseHost: paired);
+    await _onHostPaired(paired);
   }
 
   Future<PrinterDevice> _resolveEffectivePrinter(PrinterDevice device) async {
@@ -408,6 +409,9 @@ class _PrintShellState extends State<PrintShell> {
       if (warning != null) {
         _notice(warning);
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showPrintOptions();
+      });
     } catch (e) {
       _notice(_errorText(e));
     }
@@ -419,8 +423,11 @@ class _PrintShellState extends State<PrintShell> {
       if (document == null) return;
       setState(() => selected = document);
       if (document.isPhotoBatch) {
-        _notice('Loaded ${document.photoBatch.length} photos — pick 1, 2, or 4 per page in Print.');
+        _notice('Loaded ${document.photoBatch.length} photos — pick 1, 2, or 4 per page.');
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showPrintOptions();
+      });
     } catch (e) {
       _notice(_errorText(e));
     }
@@ -838,6 +845,7 @@ class _PrintShellState extends State<PrintShell> {
       builder: (_) => PrintOptionsSheet(
         document: selected!,
         printers: widget.controller.printers,
+        defaultPrinterId: widget.controller.defaultPrinterId,
         onPreview: (options) => _preview(options: options, showOverlay: false),
         onSelectSystem: (options) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -853,7 +861,7 @@ class _PrintShellState extends State<PrintShell> {
     );
   }
 
-  Future<void> _scan() async {
+  Future<void> _scan({bool silent = false}) async {
     if (discovering) return;
     setState(() => discovering = true);
     try {
@@ -872,24 +880,45 @@ class _PrintShellState extends State<PrintShell> {
         }),
       ]);
 
+      final healed = winResult.isNotEmpty
+          ? await widget.controller.reconcileDiscoveredHosts(winResult)
+          : 0;
+      if (healed > 0 && mounted) {
+        unawaited(_refreshPrintersStatus());
+      }
+
       if (!mounted) return;
       setState(() {
         discovered = ippResult;
         discoveredHosts = winResult;
       });
-      if (winResult.isEmpty && ippResult.isEmpty) {
-        _notice(connectorError ??
-            'No Wi-Fi printers or Windows PCs found. Ensure both devices are on the same Wi-Fi, or tap Add Windows to pair by IP.');
-      } else {
-        _notice(
-          'Found ${winResult.length} Windows PC(s) and ${ippResult.length} IPP printer(s).',
-        );
+      if (healed > 0) {
+        _notice('Updated IP address for $healed Windows PC(s) automatically.');
+      } else if (!silent) {
+        if (winResult.isEmpty && ippResult.isEmpty) {
+          _notice(connectorError ??
+              'No Wi-Fi printers or Windows PCs found. Make sure both devices are on the same Wi-Fi.');
+        } else {
+          _notice(
+            'Found ${winResult.length} Windows PC(s) and ${ippResult.length} IPP printer(s).',
+          );
+        }
       }
     } catch (e) {
-      _notice('Discovery failed: ${_errorText(e)}');
+      if (!silent) _notice('Discovery failed: ${_errorText(e)}');
     } finally {
       if (mounted) setState(() => discovering = false);
     }
+  }
+
+  Future<void> _quickSaveDiscoveredIpp(PrinterDevice printer) async {
+    final saved = printer.copyWith(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+    );
+    await widget.controller.savePrinter(saved);
+    if (!mounted) return;
+    unawaited(_refreshPrintersStatus());
+    _notice('Saved ${saved.name} • Ready to print.');
   }
 
   Future<void> _checkPrinter(PrinterDevice device) async {
@@ -1421,17 +1450,10 @@ class _PrintShellState extends State<PrintShell> {
                       connector: smb.connector,
                     );
                     if (paired != null && mounted) {
-                      _notice(
-                        'Paired with ${paired.name}! Select a printer to add.',
-                      );
-                      _openPrintHosts(initialBrowseHost: paired);
+                      await _onHostPaired(paired);
                     }
                   },
-                  onSaveDiscoveredIpp: (printer) => _editPrinter(
-                    current: printer.copyWith(
-                      id: DateTime.now().microsecondsSinceEpoch.toString(),
-                    ),
-                  ),
+                  onSaveDiscoveredIpp: _quickSaveDiscoveredIpp,
                 ),
               2 => HistoryTab(controller: widget.controller),
               _ => SettingsTab(

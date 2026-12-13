@@ -63,7 +63,11 @@ class HomeTab extends StatelessWidget {
             EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 24),
         children: [
           _buildHeroBanner(isDark),
-          const SizedBox(height: 22),
+          if (selected != null) ...[
+            const SizedBox(height: 14),
+            _buildSelectedDocCard(selected!, isDark, colors),
+          ],
+          const SizedBox(height: 20),
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -231,12 +235,6 @@ class HomeTab extends StatelessWidget {
             const SizedBox(height: 10),
           ],
 
-          if (selected != null) ...[
-            const SizedBox(height: 10),
-            _buildSelectedDocCard(selected!, isDark, colors),
-            const SizedBox(height: 10),
-          ],
-
           const SizedBox(height: 6),
           _buildPrintDocumentsBanner(isDark, colors),
           const SizedBox(height: 10),
@@ -331,10 +329,10 @@ class HomeTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Seamless printing to IPP network printers, Windows SMB shares, and HP LaserJet USB printers.',
+                        'Wi-Fi, Windows PC & USB printers in one tap.',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.88),
-                          fontSize: isCompact ? 10.5 : 11.5,
+                          fontSize: isCompact ? 11 : 12,
                           height: 1.35,
                         ),
                       ),

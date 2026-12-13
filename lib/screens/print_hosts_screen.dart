@@ -79,10 +79,15 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       if (discovered.isEmpty) {
         _notify('No Windows Print Connectors discovered automatically. Tap "+" to add manually.');
       } else {
+        final healed = await widget.controller.reconcileDiscoveredHosts(discovered);
         int addedCount = 0;
         for (final host in discovered) {
           final alreadySaved = widget.controller.hosts.any(
-            (h) => h.host.trim() == host.host.trim() && h.port == host.port,
+            (h) =>
+                (h.host.trim() == host.host.trim() && h.port == host.port) ||
+                (host.certificateSha256.isNotEmpty &&
+                    h.certificateSha256.toLowerCase() ==
+                        host.certificateSha256.toLowerCase()),
           );
           if (!alreadySaved) {
             await widget.controller.saveHost(host);
@@ -92,7 +97,9 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
         _notify(
           addedCount > 0
               ? 'Found and added $addedCount new Windows print host(s)!'
-              : 'Scan complete. All ${discovered.length} discovered host(s) are already added.',
+              : (healed > 0
+                  ? 'Updated IP address for $healed paired host(s) automatically.'
+                  : 'Scan complete. All ${discovered.length} discovered host(s) are already added.'),
         );
       }
     } catch (e) {
@@ -110,6 +117,14 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       connector: _connector,
     );
     if (paired == null || !mounted) return;
+    final synced = await widget.controller.syncPrintersFromHost(paired);
+    if (!mounted) return;
+    if (synced.isNotEmpty) {
+      _notify(
+        'Paired ${paired.name} • Auto-added ${synced.length} printer(s): ${synced.first.name}',
+      );
+      return;
+    }
     _notify('Paired securely with ${paired.name}.');
     if (paired.discoveredPrinters.isNotEmpty) {
       await _browseHostQueues(paired);
@@ -123,6 +138,14 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       connector: _connector,
     );
     if (paired == null || !mounted) return;
+    final synced = await widget.controller.syncPrintersFromHost(paired);
+    if (!mounted) return;
+    if (synced.isNotEmpty) {
+      _notify(
+        'Paired ${paired.name} • Auto-added ${synced.length} printer(s): ${synced.first.name}',
+      );
+      return;
+    }
     _notify('Paired securely with ${paired.name}!');
     await _browseHostQueues(paired);
   }

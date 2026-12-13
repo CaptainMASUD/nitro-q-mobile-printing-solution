@@ -135,42 +135,56 @@ class SettingsTab extends StatelessWidget {
         ),
         const SizedBox(height: 22),
 
-        const SectionHeader('PRINTING METHODS'),
-        _info(
-          context,
-          'Windows Shared & USB Printers',
-          'Pairs securely with your Windows PC over HTTPS so USB-connected printers (including HP LaserJet Pro M12a) print reliably.',
-        ),
-        _info(
-          context,
-          'Direct Wi-Fi (IPP)',
-          'Prints PDFs directly to Wi-Fi network printers with zero extra computer setup.',
-        ),
-        _info(
-          context,
-          'Android System Print',
-          'Connects to built-in Android print services and vendor plugins.',
-        ),
-        const SizedBox(height: 18),
-
-        const SectionHeader('SUPPORTED DOCUMENTS'),
-        _info(
-          context,
-          'PDF • JPG • PNG',
-          'PDF files print at full vector quality. Photos scale cleanly to A4.',
-        ),
-        _info(
-          context,
-          'TXT • CSV • DOCX',
-          'Automatically converted to PDF. For complex layouts or Bengali text, export as PDF first.',
-        ),
-        const SizedBox(height: 18),
-
-        const SectionHeader('PRIVACY & CREDENTIALS'),
-        _info(
-          context,
-          'Encrypted On-Device Vault',
-          'Pairing tokens and printer passwords stay encrypted in your phone\'s secure keystore. Zero cloud tracking.',
+        const SectionHeader('SYSTEM & PRIVACY'),
+        Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF131926) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.06),
+            ),
+          ),
+          child: Column(
+            children: [
+              _compactRow(
+                context,
+                icon: Icons.description_outlined,
+                accent: _brand,
+                title: 'Supported formats',
+                subtitle: 'PDF, JPG/PNG, DOCX, TXT, and CSV',
+              ),
+              Divider(
+                height: 1,
+                indent: 58,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : Colors.black.withValues(alpha: 0.05),
+              ),
+              _compactRow(
+                context,
+                icon: Icons.router_rounded,
+                accent: AppColors.windowsBlue,
+                title: 'Printing modes',
+                subtitle: 'Windows Agent HTTPS, Wi-Fi IPP, Android spooler',
+              ),
+              Divider(
+                height: 1,
+                indent: 58,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : Colors.black.withValues(alpha: 0.05),
+              ),
+              _compactRow(
+                context,
+                icon: Icons.verified_user_outlined,
+                accent: AppColors.success,
+                title: 'On-device vault',
+                subtitle: 'Tokens and PINs stay encrypted locally; no cloud relay',
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 24),
 
@@ -196,41 +210,50 @@ class SettingsTab extends StatelessWidget {
     );
   }
 
-  Widget _info(BuildContext context, String title, String description) {
+  Widget _compactRow(
+    BuildContext context, {
+    required IconData icon,
+    required Color accent,
+    required String title,
+    required String subtitle,
+  }) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF131926) : Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.06),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: isDark ? 0.2 : 0.11),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: accent, size: 18),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: colors.onSurfaceVariant,
+                    height: 1.3,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 5),
-            Text(
-              description,
-              style: TextStyle(
-                color: colors.onSurfaceVariant,
-                height: 1.4,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

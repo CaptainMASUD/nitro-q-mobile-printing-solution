@@ -62,6 +62,21 @@ class PrintersTab extends StatelessWidget {
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final saved = controller.printers;
+    final unpairedHosts = discoveredHosts
+        .where((h) => !controller.hosts.any((savedHost) =>
+            (h.certificateSha256.isNotEmpty &&
+                savedHost.certificateSha256.toLowerCase() ==
+                    h.certificateSha256.toLowerCase()) ||
+            (savedHost.host.trim().toLowerCase() ==
+                    h.host.trim().toLowerCase() &&
+                savedHost.port == h.port)))
+        .toList();
+    final unsavedIpp = discoveredPrinters
+        .where((dp) => !saved.any((s) =>
+            s.isIpp &&
+            s.host.trim().toLowerCase() == dp.host.trim().toLowerCase() &&
+            s.port == dp.port))
+        .toList();
 
     return RefreshIndicator(
       onRefresh: onRefreshStatuses,
@@ -322,10 +337,10 @@ class PrintersTab extends StatelessWidget {
             _buildSavedPrinterCard(context, p, isDark, colors),
             const SizedBox(height: 12),
           ],
-          if (discoveredHosts.isNotEmpty) ...[
+          if (unpairedHosts.isNotEmpty) ...[
             const SizedBox(height: 8),
-            SectionHeader('NEARBY WINDOWS PCs (${discoveredHosts.length})'),
-            for (final h in discoveredHosts) ...[
+            SectionHeader('NEARBY WINDOWS PCs (${unpairedHosts.length})'),
+            for (final h in unpairedHosts) ...[
               FeatureCard(
                 icon: Icons.desktop_windows_rounded,
                 title: h.name,
@@ -336,14 +351,14 @@ class PrintersTab extends StatelessWidget {
               const SizedBox(height: 9),
             ],
           ],
-          if (discoveredPrinters.isNotEmpty) ...[
+          if (unsavedIpp.isNotEmpty) ...[
             const SizedBox(height: 8),
-            SectionHeader('FOUND ON WI-FI (${discoveredPrinters.length})'),
-            for (final printer in discoveredPrinters) ...[
+            SectionHeader('FOUND ON WI-FI (${unsavedIpp.length})'),
+            for (final printer in unsavedIpp) ...[
               FeatureCard(
                 icon: Icons.wifi_rounded,
                 title: printer.name,
-                subtitle: '${printer.host} • Tap to save',
+                subtitle: '${printer.host} • Tap to add & ready',
                 onTap: () => onSaveDiscoveredIpp(printer),
                 tint: AppColors.success,
               ),
