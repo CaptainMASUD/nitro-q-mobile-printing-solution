@@ -7,8 +7,9 @@ namespace UniversalPrint.Host.Services;
 
 public interface IPrintHistoryService
 {
-    Task<List<PrintJobRecord>> GetHistoryAsync();
+    Task<List<PrintJobRecord>> GetHistoryAsync(bool includeAgentIpc = true);
     Task RecordJobAsync(PrintJobRecord record);
+    Task<JobControlResponse> ControlJobAsync(string jobId, string action);
     Task ClearHistoryAsync();
 }
 
@@ -26,12 +27,15 @@ public class PrintHistoryService : IPrintHistoryService
         _historyFilePath = Path.Combine(dataDir, AgentConstants.PrintHistoryFileName);
     }
 
-    public async Task<List<PrintJobRecord>> GetHistoryAsync()
+    public async Task<List<PrintJobRecord>> GetHistoryAsync(bool includeAgentIpc = true)
     {
-        var remote = await _agentClient.GetPrintJobsAsync();
-        if (remote.Count > 0)
+        if (includeAgentIpc)
         {
-            return remote.OrderByDescending(j => j.SubmittedAt).ToList();
+            var remote = await _agentClient.GetPrintJobsAsync();
+            if (remote.Count > 0)
+            {
+                return remote.OrderByDescending(j => j.SubmittedAt).ToList();
+            }
         }
 
         return await Task.Run(() =>
@@ -90,6 +94,9 @@ public class PrintHistoryService : IPrintHistoryService
             }
         });
     }
+
+    public Task<JobControlResponse> ControlJobAsync(string jobId, string action) =>
+        _agentClient.ControlPrintJobAsync(jobId, action);
 
     public async Task ClearHistoryAsync()
     {

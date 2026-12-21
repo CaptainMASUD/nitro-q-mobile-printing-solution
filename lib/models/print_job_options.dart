@@ -32,6 +32,28 @@ enum PrintScaleMode {
   final String apiValue;
 }
 
+/// Print queue scheduling priority assigned to a job.
+enum PrintJobPriority {
+  low('Low', 'low', 0),
+  normal('Normal', 'normal', 1),
+  high('High', 'high', 2),
+  urgent('Urgent', 'urgent', 3);
+
+  const PrintJobPriority(this.label, this.apiValue, this.weight);
+
+  final String label;
+  final String apiValue;
+  final int weight;
+
+  static PrintJobPriority fromString(String? raw) {
+    final norm = (raw ?? '').trim().toLowerCase();
+    return PrintJobPriority.values.firstWhere(
+      (p) => p.apiValue == norm || p.label.toLowerCase() == norm || p.weight.toString() == norm,
+      orElse: () => PrintJobPriority.normal,
+    );
+  }
+}
+
 /// Inclusive 1-based page range.
 class PageRangeSpan {
   const PageRangeSpan(this.start, this.end);
@@ -58,6 +80,8 @@ class PrintJobOptions {
     this.landscape = false,
     this.scaleMode = PrintScaleMode.fit,
     this.photosPerPage = 1,
+    this.priority = PrintJobPriority.normal,
+    this.scheduledAt,
   }) : assert(copies >= 1 && copies <= 99);
 
   final int copies;
@@ -66,9 +90,14 @@ class PrintJobOptions {
   final bool landscape;
   final PrintScaleMode scaleMode;
   final int photosPerPage;
+  final PrintJobPriority priority;
+  final DateTime? scheduledAt;
 
   static final RegExp _singlePageRe = RegExp(r'^(\d+)$');
   static final RegExp _rangeRe = RegExp(r'^(\d+)\s*-\s*(\d+)$');
+
+  bool get isScheduledInFuture =>
+      scheduledAt != null && scheduledAt!.isAfter(DateTime.now().add(const Duration(seconds: 2)));
 
   bool get isAllPages {
     final trimmed = pageRange.trim();
@@ -93,7 +122,52 @@ class PrintJobOptions {
     final orientLabel = landscape ? 'Landscape' : 'Portrait';
     final scaleLabel = scaleMode == PrintScaleMode.actual ? ' • Actual size' : '';
     final gridLabel = photosPerPage > 1 ? ' • ${photosPerPage}x grid' : '';
-    return '$copyLabel • $pagesLabel • ${paperSize.label} • $orientLabel$scaleLabel$gridLabel';
+    final prioLabel = priority != PrintJobPriority.normal ? ' • ${priority.label} priority' : '';
+    final schedLabel = scheduledAt != null
+        ? ' • Scheduled ${_fmtShortDateTime(scheduledAt!)}'
+        : '';
+    return '$copyLabel • $pagesLabel • ${paperSize.label} • $orientLabel$scaleLabel$gridLabel$prioLabel$schedLabel';
+  }
+
+  static String _fmtShortDateTime(DateTime dt) {
+    final local = dt.toLocal();
+    String p(int n) => n.toString().padLeft(2, '0');
+    return '${p(local.day)}/${p(local.month)} ${p(local.hour)}:${p(local.minute)}';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'copies': copies,
+        'pageRange': pageRange,
+        'paperSize': paperSize.apiValue,
+        'landscape': landscape,
+        'scaleMode': scaleMode.apiValue,
+        'photosPerPage': photosPerPage,
+        'priority': priority.apiValue,
+        if (scheduledAt != null) 'scheduledAt': scheduledAt!.toUtc().toIso8601String(),
+      };
+
+  factory PrintJobOptions.fromJson(Map<String, dynamic>? m) {
+    if (m == null) return const PrintJobOptions();
+    final paperRaw = (m['paperSize'] as String? ?? 'a4').toLowerCase();
+    final scaleRaw = (m['scaleMode'] as String? ?? 'fit').toLowerCase();
+    return PrintJobOptions(
+      copies: ((m['copies'] as num?)?.toInt() ?? 1).clamp(1, 99),
+      pageRange: m['pageRange'] as String? ?? '',
+      paperSize: PrintPaperSize.values.firstWhere(
+        (p) => p.apiValue == paperRaw,
+        orElse: () => PrintPaperSize.a4,
+      ),
+      landscape: m['landscape'] == true,
+      scaleMode: PrintScaleMode.values.firstWhere(
+        (s) => s.apiValue == scaleRaw,
+        orElse: () => PrintScaleMode.fit,
+      ),
+      photosPerPage: ((m['photosPerPage'] as num?)?.toInt() ?? 1),
+      priority: PrintJobPriority.fromString(m['priority'] as String?),
+      scheduledAt: m['scheduledAt'] is String
+          ? DateTime.tryParse(m['scheduledAt'] as String)?.toLocal()
+          : null,
+    );
   }
 
   /// Parses a user-entered page range such as `1-3, 5, 7-9`.
@@ -192,6 +266,9 @@ class PrintJobOptions {
     bool? landscape,
     PrintScaleMode? scaleMode,
     int? photosPerPage,
+    PrintJobPriority? priority,
+    DateTime? scheduledAt,
+    bool clearScheduledAt = false,
   }) {
     final effectivePhotos = photosPerPage ?? this.photosPerPage;
     return PrintJobOptions(
@@ -202,6 +279,8 @@ class PrintJobOptions {
       scaleMode: scaleMode ?? this.scaleMode,
       photosPerPage:
           (effectivePhotos == 2 || effectivePhotos == 4) ? effectivePhotos : 1,
+      priority: priority ?? this.priority,
+      scheduledAt: clearScheduledAt ? null : (scheduledAt ?? this.scheduledAt),
     );
   }
 
@@ -213,7 +292,9 @@ class PrintJobOptions {
       other.paperSize == paperSize &&
       other.landscape == landscape &&
       other.scaleMode == scaleMode &&
-      other.photosPerPage == photosPerPage;
+      other.photosPerPage == photosPerPage &&
+      other.priority == priority &&
+      other.scheduledAt == scheduledAt;
 
   @override
   int get hashCode => Object.hash(
@@ -223,5 +304,7 @@ class PrintJobOptions {
         landscape,
         scaleMode,
         photosPerPage,
+        priority,
+        scheduledAt,
       );
 }

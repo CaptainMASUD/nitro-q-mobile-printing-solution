@@ -28,6 +28,7 @@ class HomeTab extends StatelessWidget {
     required this.onEditPrinter,
     required this.onPrintTestPage,
     required this.onDeletePrinter,
+    this.onOpenSharedFiles,
   });
 
   final AppController controller;
@@ -45,12 +46,13 @@ class HomeTab extends StatelessWidget {
   final void Function(PrinterDevice p) onEditPrinter;
   final void Function(PrinterDevice p) onPrintTestPage;
   final Future<void> Function(PrinterDevice p) onDeletePrinter;
+  final VoidCallback? onOpenSharedFiles;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final printers = controller.printers;
+    final printers = controller.sortedPrinters;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding =
         screenWidth < 360 ? 14.0 : (screenWidth < 400 ? 18.0 : 20.0);
@@ -239,6 +241,10 @@ class HomeTab extends StatelessWidget {
           _buildPrintDocumentsBanner(isDark, colors),
           const SizedBox(height: 10),
           _buildMultiPhotoBanner(isDark, colors),
+          if (onOpenSharedFiles != null) ...[
+            const SizedBox(height: 10),
+            _buildSharedFilesBanner(isDark, colors),
+          ],
         ],
       ),
     );
@@ -481,11 +487,21 @@ class HomeTab extends StatelessWidget {
   ) {
     final isDefault = p.id == controller.defaultPrinterId;
     final isOnline = controller.printerOnlineStatus[p.id];
+    final health = controller.printerHealth[p.id];
     final statusColor = switch (isOnline) {
-      true => const Color(0xFF16A34A),
+      true => health?.hasCriticalFault == true
+          ? AppColors.warning
+          : const Color(0xFF16A34A),
       false => colors.error,
       null => colors.outline.withValues(alpha: 0.45),
     };
+    final subtitleText = health?.hasCriticalFault == true
+        ? (health!.primaryAlertMessage ?? 'Printer attention required')
+        : (health != null && health.activeJobs > 0
+            ? '${p.isIpp ? 'IPP' : 'Windows'} • ${health.activeJobs} active'
+            : (p.groupName.trim().isNotEmpty
+                ? '${p.isIpp ? 'IPP' : 'Windows'} • ${p.groupName}'
+                : (p.isIpp ? 'IPP (Network)' : 'Windows SMB')));
 
     return Material(
       color: Colors.transparent,
@@ -555,13 +571,37 @@ class HomeTab extends StatelessWidget {
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
-                            p.isIpp ? 'IPP (Network)' : 'Windows SMB',
+                            subtitleText,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
-                              color: colors.onSurfaceVariant,
-                              fontWeight: FontWeight.w500,
+                              color: health?.hasCriticalFault == true
+                                  ? AppColors.warning
+                                  : colors.onSurfaceVariant,
+                              fontWeight: health?.hasCriticalFault == true
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Tooltip(
+                          message: p.isFavorite ? 'Remove favorite' : 'Favorite',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => controller.toggleFavorite(p),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                p.isFavorite
+                                    ? Icons.star_rounded
+                                    : Icons.star_outline_rounded,
+                                size: 15,
+                                color: p.isFavorite
+                                    ? AppColors.warning
+                                    : colors.outline,
+                              ),
                             ),
                           ),
                         ),
@@ -1004,6 +1044,85 @@ class HomeTab extends StatelessWidget {
               ),
               Icon(
                 Icons.chevron_right_rounded,
+                color: colors.onSurfaceVariant,
+                size: 22,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSharedFilesBanner(bool isDark, ColorScheme colors) {
+    final fileHostCount = controller.hosts.where((h) => h.hasFileAccess).length;
+    final hasAnyFileAccess = fileHostCount > 0;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: busy ? null : onOpenSharedFiles,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(
+            color: AppColors.cardFill(isDark),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.cardBorder(isDark)),
+            boxShadow: AppColors.subtleShadows(isDark),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: (hasAnyFileAccess
+                          ? AppColors.windowsBlue
+                          : AppColors.indigoAccent)
+                      .withValues(alpha: isDark ? 0.22 : 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  hasAnyFileAccess
+                      ? Icons.folder_shared_rounded
+                      : Icons.lock_outline_rounded,
+                  color: hasAnyFileAccess
+                      ? AppColors.windowsBlue
+                      : AppColors.indigoAccent,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'PC Shared Folders',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hasAnyFileAccess
+                          ? 'File PIN protected • $fileHostCount authorized PC${fileHostCount == 1 ? '' : 's'}'
+                          : 'Print Only mode • Secure File QR required for folders',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                hasAnyFileAccess
+                    ? Icons.chevron_right_rounded
+                    : Icons.verified_user_outlined,
                 color: colors.onSurfaceVariant,
                 size: 22,
               ),

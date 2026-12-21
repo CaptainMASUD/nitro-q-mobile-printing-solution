@@ -34,7 +34,7 @@
                         <TextBlock Text="AUTHENTICATION PIN" Foreground="{StaticResource BrushTextMuted}" FontSize="11" FontWeight="Bold" />
                         <TextBlock Text="{Binding FormattedPin}" Foreground="{StaticResource BrushPrimaryLight}" FontSize="36" FontWeight="Bold" Margin="0,4,0,8" />
 
-                        <TextBlock Text="1. Open the Universal Print app on your Android device." Foreground="{StaticResource BrushTextSecondary}" FontSize="13" Margin="0,0,0,4" />
+                        <TextBlock Text="1. Open the NitroQ app on your Android device." Foreground="{StaticResource BrushTextSecondary}" FontSize="13" Margin="0,0,0,4" />
                         <TextBlock Text="2. Tap 'Add Windows' and scan this QR code or enter the 8-digit PIN." Foreground="{StaticResource BrushTextSecondary}" FontSize="13" Margin="0,0,0,16" />
 
                         <StackPanel Orientation="Horizontal">

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="NitroQ — Windows Host &amp; Agent Manager">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="NitroQ">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>NitroQ — Windows Host &amp; Agent Manager</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #F7F9FC;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+  </style>
+  <script>
+    (function () {
+      const pending = new Map();
+      let seq = 0;
+
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.addEventListener('message', function (event) {
+          try {
+            const payload = typeof event.data === 'string'
+              ? JSON.parse(event.data)
+              : event.data;
+            if (!payload || !payload.id) return;
+            const entry = pending.get(payload.id);
+            if (entry) {
+              pending.delete(payload.id);
+              entry.resolve(JSON.stringify(payload));
+            }
+          } catch (e) {
+            console.error('NitroQ bridge receive error:', e);
+          }
+        });
+      }
+
+      window.nitroqIsAttached = function () {
+        return !!(window.chrome && window.chrome.webview);
+      };
+
+      window.nitroqInvoke = function (action, paramsJson) {
+        return new Promise(function (resolve) {
+          if (!(window.chrome && window.chrome.webview)) {
+            resolve(JSON.stringify({
+              id: '0',
+              success: false,
+              error: 'Windows host bridge is not attached (running outside NitroQ Desktop Host).'
+            }));
+            return;
+          }
+          const id = 'nq_' + (++seq) + '_' + Date.now();
+          const timer = setTimeout(function () {
+            if (pending.has(id)) {
+              pending.delete(id);
+              resolve(JSON.stringify({
+                id: id,
+                success: false,
+                error: 'Host action timed out (' + action + ').'
+              }));
+            }
+          }, 20000);
+
+          pending.set(id, {
+            resolve: function (resStr) {
+              clearTimeout(timer);
+              resolve(resStr);
+            }
+          });
+
+          try {
+            const params = paramsJson ? JSON.parse(paramsJson) : {};
+            window.chrome.webview.postMessage(JSON.stringify({
+              id: id,
+              action: action,
+              params: params
+            }));
+          } catch (err) {
+            clearTimeout(timer);
+            pending.delete(id);
+            resolve(JSON.stringify({
+              id: id,
+              success: false,
+              error: String(err)
+            }));
+          }
+        });
+      };
+    })();
+  </script>
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

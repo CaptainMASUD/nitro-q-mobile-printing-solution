@@ -35,6 +35,13 @@ class PrintHost {
     this.latencyMs,
     this.lastChecked,
     this.discoveredPrinters = const [],
+    this.alternateHosts = const [],
+    this.permissionLevel = 'PrintOnly',
+    this.fileSharingEnabled = false,
+    this.isBlocked = false,
+    this.fileAccessExpiresAt,
+    this.sessionTimeoutMinutes = 15,
+    this.deviceId,
   });
 
   final String id;
@@ -53,9 +60,33 @@ class PrintHost {
   final int? latencyMs;
   final DateTime? lastChecked;
   final List<WindowsPrinterInfo> discoveredPrinters;
+  final List<String> alternateHosts;
+  final String permissionLevel;
+  final bool fileSharingEnabled;
+  final bool isBlocked;
+  final DateTime? fileAccessExpiresAt;
+  final int sessionTimeoutMinutes;
+  final String? deviceId;
 
   bool get isOnline => status == HostHealthStatus.online;
   String get address => '$host:$port';
+
+  bool get hasFileAccess =>
+      authToken.isNotEmpty &&
+      !isBlocked &&
+      fileSharingEnabled &&
+      permissionLevel != 'PrintOnly' &&
+      (fileAccessExpiresAt == null ||
+          fileAccessExpiresAt!.isAfter(DateTime.now().toUtc()));
+
+  bool get canWriteFiles =>
+      hasFileAccess && permissionLevel == 'FilesReadWrite';
+
+  String get permissionDisplayLabel => switch (permissionLevel) {
+        'FilesRead' => 'Files Read',
+        'FilesReadWrite' => 'Files Read & Write',
+        _ => 'Print Only',
+      };
 
   Uri get baseUri => Uri(
         scheme: secure ? 'https' : 'http',
@@ -81,6 +112,14 @@ class PrintHost {
     int? latencyMs,
     DateTime? lastChecked,
     List<WindowsPrinterInfo>? discoveredPrinters,
+    List<String>? alternateHosts,
+    String? permissionLevel,
+    bool? fileSharingEnabled,
+    bool? isBlocked,
+    DateTime? fileAccessExpiresAt,
+    bool clearFileAccessExpiresAt = false,
+    int? sessionTimeoutMinutes,
+    String? deviceId,
   }) =>
       PrintHost(
         id: id ?? this.id,
@@ -99,6 +138,16 @@ class PrintHost {
         latencyMs: latencyMs ?? this.latencyMs,
         lastChecked: lastChecked ?? this.lastChecked,
         discoveredPrinters: discoveredPrinters ?? this.discoveredPrinters,
+        alternateHosts: alternateHosts ?? this.alternateHosts,
+        permissionLevel: permissionLevel ?? this.permissionLevel,
+        fileSharingEnabled: fileSharingEnabled ?? this.fileSharingEnabled,
+        isBlocked: isBlocked ?? this.isBlocked,
+        fileAccessExpiresAt: clearFileAccessExpiresAt
+            ? null
+            : (fileAccessExpiresAt ?? this.fileAccessExpiresAt),
+        sessionTimeoutMinutes:
+            sessionTimeoutMinutes ?? this.sessionTimeoutMinutes,
+        deviceId: deviceId ?? this.deviceId,
       );
 
   Map<String, dynamic> toJson() => {
@@ -123,6 +172,14 @@ class PrintHost {
           'isDefault': e.isDefault,
           'driverName': e.driverName,
         }).toList(),
+        'alternateHosts': alternateHosts,
+        'permissionLevel': permissionLevel,
+        'fileSharingEnabled': fileSharingEnabled,
+        'isBlocked': isBlocked,
+        if (fileAccessExpiresAt != null)
+          'fileAccessExpiresAt': fileAccessExpiresAt!.toUtc().toIso8601String(),
+        'sessionTimeoutMinutes': sessionTimeoutMinutes,
+        if (deviceId != null) 'deviceId': deviceId,
       };
 
   factory PrintHost.fromJson(Map<String, dynamic> value) {
@@ -166,6 +223,19 @@ class PrintHost {
           ? DateTime.tryParse(value['lastChecked'] as String)
           : null,
       discoveredPrinters: printersList,
+      alternateHosts: ((value['alternateHosts'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.trim().isNotEmpty)
+          .toList(),
+      permissionLevel: value['permissionLevel'] as String? ?? 'PrintOnly',
+      fileSharingEnabled: value['fileSharingEnabled'] as bool? ?? false,
+      isBlocked: value['isBlocked'] as bool? ?? false,
+      fileAccessExpiresAt: value['fileAccessExpiresAt'] != null
+          ? DateTime.tryParse(value['fileAccessExpiresAt'] as String)
+          : null,
+      sessionTimeoutMinutes:
+          (value['sessionTimeoutMinutes'] as num?)?.toInt() ?? 15,
+      deviceId: value['deviceId'] as String?,
     );
   }
 

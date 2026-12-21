@@ -106,37 +106,22 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.lightInputFill,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: AppColors.brand, width: 2),
-        ),
-        labelStyle: const TextStyle(fontSize: 13),
-      ),
+      inputDecorationTheme: _buildInputTheme(isDark: false),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 50),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 50),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          side: BorderSide(color: Colors.black.withValues(alpha: 0.12), width: 1.2),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          side: BorderSide(color: Colors.black.withValues(alpha: 0.12), width: 1.1),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -206,37 +191,22 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.darkInputFill,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: AppColors.brandSky, width: 2),
-        ),
-        labelStyle: const TextStyle(fontSize: 13),
-      ),
+      inputDecorationTheme: _buildInputTheme(isDark: true),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 50),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 50),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 1.2),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12), width: 1.1),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -255,6 +225,54 @@ abstract final class AppTheme {
           return const TextStyle(fontSize: 12, fontWeight: FontWeight.w500);
         }),
       ),
+    );
+  }
+
+  static InputDecorationTheme _buildInputTheme({required bool isDark}) {
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.black.withValues(alpha: 0.09);
+    final focusColor = isDark ? AppColors.brandSky : AppColors.brand;
+    const radius = BorderRadius.all(Radius.circular(11));
+
+    return InputDecorationTheme(
+      isDense: true,
+      filled: true,
+      fillColor: isDark ? AppColors.darkInputFill : const Color(0xFFF3F6FB),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      suffixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      border: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: borderColor, width: 1),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: borderColor, width: 1),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: focusColor, width: 1.5),
+      ),
+      errorBorder: const OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: AppColors.danger, width: 1),
+      ),
+      focusedErrorBorder: const OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(color: AppColors.danger, width: 1.5),
+      ),
+      labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+      floatingLabelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: focusColor,
+      ),
+      hintStyle: TextStyle(
+        fontSize: 12.5,
+        color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+      ),
+      errorStyle: const TextStyle(fontSize: 11, height: 1.15),
     );
   }
 }

@@ -16,7 +16,7 @@
                 <StackPanel>
                     <TextBlock Text="System Integration &amp; Tray" Style="{StaticResource CardTitle}" />
 
-                    <CheckBox Content="Launch Universal Print Host automatically at Windows user login" IsChecked="{Binding StartWithWindows}" Foreground="{StaticResource BrushTextPrimary}" FontSize="13" Margin="0,8,0,12" />
+                    <CheckBox Content="Launch NitroQ Host automatically at Windows user login" IsChecked="{Binding StartWithWindows}" Foreground="{StaticResource BrushTextPrimary}" FontSize="13" Margin="0,8,0,12" />
                     <CheckBox Content="Minimize to System Tray when closing the dashboard window" IsChecked="{Binding MinimizeToTrayOnClose}" Foreground="{StaticResource BrushTextPrimary}" FontSize="13" Margin="0,0,0,12" />
                     <CheckBox Content="Start application minimized in the system tray" IsChecked="{Binding StartMinimized}" Foreground="{StaticResource BrushTextPrimary}" FontSize="13" Margin="0,0,0,4" />
                 </StackPanel>

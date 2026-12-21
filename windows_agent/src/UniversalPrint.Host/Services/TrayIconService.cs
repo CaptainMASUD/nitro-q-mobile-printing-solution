@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Reflection;
 using System.Windows;
 using Forms = System.Windows.Forms;
 
@@ -23,15 +24,32 @@ public class TrayIconService : ITrayIconService
         _serviceManager = serviceManager;
     }
 
+    private static Icon LoadTrayIcon()
+    {
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            using var stream = asm.GetManifestResourceStream("UniversalPrint.Host.Assets.NitroQ.ico");
+            if (stream != null)
+            {
+                return new Icon(stream);
+            }
+        }
+        catch
+        {
+        }
+        return SystemIcons.Application;
+    }
+
     public void Initialize(Window mainWindow)
     {
         _mainWindow = mainWindow;
 
         _notifyIcon = new Forms.NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = LoadTrayIcon(),
             Visible = true,
-            Text = "Universal Print Host"
+            Text = "NitroQ Host"
         };
 
         _notifyIcon.DoubleClick += (s, e) => RestoreMainWindow();
@@ -86,7 +104,7 @@ public class TrayIconService : ITrayIconService
         }
         if (_notifyIcon != null)
         {
-            _notifyIcon.Text = $"Universal Print Host ({status})";
+            _notifyIcon.Text = $"NitroQ Host ({status})";
         }
     }
 

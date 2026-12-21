@@ -21,4 +21,10 @@ public class AppSettings
 
     [JsonPropertyName("dataDirectory")]
     public string DataDirectory { get; set; } = @"C:\ProgramData\UniversalPrintAgent";
+
+    [JsonPropertyName("darkMode")]
+    public bool DarkMode { get; set; } = false;
+
+    [JsonPropertyName("updateManifestUrl")]
+    public string UpdateManifestUrl { get; set; } = string.Empty;
 }

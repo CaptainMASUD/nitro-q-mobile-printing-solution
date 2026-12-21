@@ -1,7 +1,15 @@
 package com.universalprint.app
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -9,7 +17,9 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.CancellationSignal
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -108,17 +118,42 @@ class MainActivity : FlutterActivity() {
                 }
             })
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "universal_print/system_print")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "syncPrinters" -> {
+                            val rawList = call.argument<List<*>>("printers").orEmpty()
+                            val parsed = rawList.filterIsInstance<Map<*, *>>()
+                            ShareBridge.saveSyncedPrinters(applicationContext, parsed)
+                            result.success(true)
+                        }
+                        "openSystemPrintSettings" -> {
+                            val settingsIntent = Intent(Settings.ACTION_PRINT_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(settingsIntent)
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("SYSTEM_PRINT", e.message ?: "System print error", null)
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "universal_print/share")
             .setMethodCallHandler { call, result ->
                 if (call.method == "getInitialSharedFiles") {
+                    val sysPending = ShareBridge.drainPendingSystemPrints()
                     val shareIntent = pendingInitialShareIntent
                     pendingInitialShareIntent = null
                     if (shareIntent == null) {
-                        result.success(emptyList<Map<String, Any>>())
+                        result.success(sysPending)
                         return@setMethodCallHandler
                     }
                     Thread {
-                        val payload = stageSharedFilesFromIntent(shareIntent)
+                        val payload = sysPending + stageSharedFilesFromIntent(shareIntent)
                         runOnUiThread { result.success(payload) }
                     }.start()
                 } else {
@@ -130,12 +165,190 @@ class MainActivity : FlutterActivity() {
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     shareSink = events
+                    ShareBridge.activeShareSink = events
                 }
 
                 override fun onCancel(arguments: Any?) {
                     shareSink = null
+                    ShareBridge.activeShareSink = null
                 }
             })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "universal_print/jobs")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "getVaultDir" -> {
+                            val dir = File(applicationContext.filesDir, "print_vault")
+                            if (!dir.exists()) dir.mkdirs()
+                            result.success(dir.absolutePath)
+                        }
+                        "requestNotificationPermission" -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                if (!granted) {
+                                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1042)
+                                }
+                                result.success(granted)
+                            } else {
+                                result.success(true)
+                            }
+                        }
+                        "showNotification" -> {
+                            val id = (call.argument<Number>("id")?.toInt()) ?: (System.currentTimeMillis() and 0x7fffffff).toInt()
+                            val title = call.argument<String>("title") ?: "NitroQ"
+                            val body = call.argument<String>("body") ?: ""
+                            val isAlert = call.argument<Boolean>("isAlert") ?: false
+                            val posted = postPrintNotification(id, title, body, isAlert)
+                            result.success(posted)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("JOBS_CHANNEL", e.message ?: "Notification error", null)
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "universal_print/biometrics")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canAuthenticate" -> result.success(canUseBiometrics())
+                    "authenticate" -> {
+                        val title = call.argument<String>("title") ?: "Unlock NitroQ Files"
+                        val subtitle = call.argument<String>("subtitle") ?: "Authenticate to access authorized PC folders"
+                        authenticateWithBiometrics(title, subtitle, result)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun canUseBiometrics(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bm = getSystemService(BiometricManager::class.java)
+                val status = bm?.canAuthenticate(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+                status == BiometricManager.BIOMETRIC_SUCCESS
+            } else {
+                packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun authenticateWithBiometrics(
+        title: String,
+        subtitle: String,
+        result: MethodChannel.Result
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            result.success(false)
+            return
+        }
+
+        try {
+            var replied = false
+            val builder = BiometricPrompt.Builder(this)
+                .setTitle(title)
+                .setSubtitle(subtitle)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
+                builder.setDeviceCredentialAllowed(true)
+            } else {
+                builder.setNegativeButton("Use File PIN", mainExecutor) { _, _ ->
+                    if (!replied) {
+                        replied = true
+                        result.success(false)
+                    }
+                }
+            }
+
+            val prompt = builder.build()
+            val signal = CancellationSignal()
+            prompt.authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(authResult: BiometricPrompt.AuthenticationResult) {
+                    if (!replied) {
+                        replied = true
+                        result.success(true)
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (!replied) {
+                        replied = true
+                        result.success(false)
+                    }
+                }
+
+                override fun onAuthenticationFailed() {
+                    // System keeps prompt open until max attempts or cancel.
+                }
+            })
+        } catch (_: Exception) {
+            result.success(false)
+        }
+    }
+
+    private fun postPrintNotification(id: Int, title: String, body: String, isAlert: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = if (isAlert) "nitroq_print_alerts" else "nitroq_print_updates"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channelName = if (isAlert) "Print Job Alerts" else "Print Job Updates"
+            val importance = if (isAlert) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT
+            if (manager.getNotificationChannel(channelId) == null) {
+                manager.createNotificationChannel(NotificationChannel(channelId, channelName, importance))
+            }
+        }
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val contentIntent = PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
+        val iconRes = if (applicationInfo.icon != 0) applicationInfo.icon else android.R.drawable.ic_dialog_info
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        val notification = builder
+            .setSmallIcon(iconRes)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+
+        manager.notify(id, notification)
+        return true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -152,6 +365,15 @@ class MainActivity : FlutterActivity() {
         }
 
         if (isShareableIntent(intent)) {
+            if (intent.action == ShareBridge.ACTION_SYSTEM_PRINT) {
+                val pending = ShareBridge.drainPendingSystemPrints()
+                if (pending.isNotEmpty()) {
+                    if (shareSink != null) {
+                        runOnUiThread { shareSink?.success(pending) }
+                    }
+                }
+                return
+            }
             val captured = Intent(intent)
             if (shareSink != null) {
                 Thread {
@@ -175,12 +397,16 @@ class MainActivity : FlutterActivity() {
     private fun isShareableIntent(intent: Intent?): Boolean {
         val action = intent?.action ?: return false
         if (extractDeepLink(intent) != null) return false
-        return action == Intent.ACTION_SEND ||
+        return action == ShareBridge.ACTION_SYSTEM_PRINT ||
+            action == Intent.ACTION_SEND ||
             action == Intent.ACTION_SEND_MULTIPLE ||
             (action == Intent.ACTION_VIEW && intent.data != null)
     }
 
     private fun stageSharedFilesFromIntent(intent: Intent): List<Map<String, Any>> {
+        if (intent.action == ShareBridge.ACTION_SYSTEM_PRINT) {
+            return ShareBridge.drainPendingSystemPrints()
+        }
         val uris = mutableListOf<Uri>()
         when (intent.action) {
             Intent.ACTION_SEND -> {
@@ -193,8 +419,13 @@ class MainActivity : FlutterActivity() {
                 }
                 if (uris.isEmpty()) {
                     val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                    val htmlText = intent.getStringExtra(Intent.EXTRA_HTML_TEXT)
+                    if (!htmlText.isNullOrBlank()) {
+                        return listOfNotNull(writeHtmlToTempShare(htmlText, subject))
+                    }
                     if (!sharedText.isNullOrBlank()) {
-                        return listOfNotNull(writeTextToTempShare(sharedText))
+                        return listOfNotNull(writeTextToTempShare(sharedText, subject))
                     }
                 }
             }
@@ -309,22 +540,61 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun writeTextToTempShare(sharedText: String): Map<String, Any>? {
+    private fun writeHtmlToTempShare(htmlText: String, subject: String?): Map<String, Any>? {
         return try {
             cleanupStaleSharedFiles()
-            val bytes = sharedText.toByteArray(Charsets.UTF_8)
+            val bytes = htmlText.toByteArray(Charsets.UTF_8)
             if (bytes.size > MAX_SHARED_FILE_BYTES) {
-                return mapOf("error" to "Shared text exceeds 35 MB limit.")
+                return mapOf("error" to "Shared HTML exceeds 35 MB limit.")
             }
             val dir = ensureSharedDir()
-            val name = "Shared_Text.txt"
+            val safeSubj = sanitizeFileName(subject?.trim().orEmpty())
+            val name = if (safeSubj != "shared_document") "$safeSubj.html" else "Shared_Page.html"
             val outFile = File(dir, "${UUID.randomUUID()}_$name")
             outFile.writeBytes(bytes)
             mapOf(
                 "name" to name,
                 "path" to outFile.absolutePath,
-                "mimeType" to "text/plain"
+                "mimeType" to "text/html",
+                if (!subject.isNullOrBlank()) "subject" to subject.trim() else "subject" to "",
             )
+        } catch (e: Exception) {
+            mapOf("error" to (e.message ?: "Failed to import shared page."))
+        }
+    }
+
+    private fun writeTextToTempShare(sharedText: String, subject: String? = null): Map<String, Any>? {
+        return try {
+            cleanupStaleSharedFiles()
+            val urlMatch = Regex("""https?://\S+""", RegexOption.IGNORE_CASE).find(sharedText.trim())
+            val trimmed = sharedText.trim()
+            val isPureUrl = urlMatch != null && (
+                urlMatch.value.length >= trimmed.length - 4 ||
+                    trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true)
+            )
+            val contentText = if (!subject.isNullOrBlank() && !isPureUrl) {
+                "Subject: ${subject.trim()}\n\n$sharedText"
+            } else {
+                sharedText
+            }
+            val bytes = contentText.toByteArray(Charsets.UTF_8)
+            if (bytes.size > MAX_SHARED_FILE_BYTES) {
+                return mapOf("error" to "Shared text exceeds 35 MB limit.")
+            }
+            val dir = ensureSharedDir()
+            val safeSubj = sanitizeFileName(subject?.trim().orEmpty())
+            val name = if (safeSubj != "shared_document") "$safeSubj.txt" else "Shared_Text.txt"
+            val outFile = File(dir, "${UUID.randomUUID()}_$name")
+            outFile.writeBytes(bytes)
+            val result = mutableMapOf<String, Any>(
+                "name" to name,
+                "path" to outFile.absolutePath,
+                "mimeType" to "text/plain",
+            )
+            if (!subject.isNullOrBlank()) result["subject"] = subject.trim()
+            if (isPureUrl && urlMatch != null) result["sourceUrl"] = urlMatch.value
+            result
         } catch (e: Exception) {
             mapOf("error" to (e.message ?: "Failed to import shared text."))
         }
@@ -351,8 +621,20 @@ class MainActivity : FlutterActivity() {
             "image/jpeg" -> "jpg"
             "image/png" -> "png"
             "text/plain" -> "txt"
+            "text/html", "application/xhtml+xml" -> "html"
+            "message/rfc822" -> "eml"
             "text/csv", "text/comma-separated-values" -> "csv"
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+            "application/vnd.ms-excel.sheet.macroenabled.12" -> "xlsm"
+            "application/vnd.ms-excel",
+            "application/msexcel",
+            "application/x-msexcel",
+            "application/x-ms-excel",
+            "application/x-excel",
+            "application/x-dos_ms_excel",
+            "application/xls",
+            "application/x-xls" -> "xls"
             else -> null
         }
     }
@@ -415,6 +697,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (ShareBridge.activeShareSink === shareSink) {
+            ShareBridge.activeShareSink = null
+        }
+        shareSink = null
         if (multicastLock?.isHeld == true) multicastLock?.release()
         multicastLock = null
         unregisterNetworkCallback()

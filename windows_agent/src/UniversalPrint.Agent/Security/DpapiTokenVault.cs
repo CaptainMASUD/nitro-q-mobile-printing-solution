@@ -23,6 +23,7 @@ public class DpapiTokenVault : ITokenVault
 
     public string PairingCode => _pairingCode;
     public string AdminToken => _adminToken;
+    public int MigratedLegacyDeviceCount { get; private set; }
 
     public DpapiTokenVault(IOptions<AgentOptions> options, ILogger<DpapiTokenVault> logger)
     {
@@ -44,53 +45,11 @@ public class DpapiTokenVault : ITokenVault
         {
             var tokenFile = Path.Combine(_options.GetDataPath(), AgentConstants.AdminTokenFileName);
             File.WriteAllText(tokenFile, _adminToken);
-            ProtectAdminTokenFile(tokenFile);
+            ProtectFile(tokenFile);
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Could not write admin.token file.");
-        }
-    }
-
-    private void ProtectAdminTokenFile(string path)
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                var fileInfo = new FileInfo(path);
-                var security = fileInfo.GetAccessControl();
-                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-
-                var currentUser = System.Security.Principal.WindowsIdentity.GetCurrent().User;
-                if (currentUser != null)
-                {
-                    security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
-                        currentUser,
-                        System.Security.AccessControl.FileSystemRights.FullControl,
-                        System.Security.AccessControl.AccessControlType.Allow));
-                }
-
-                var adminGroup = new System.Security.Principal.SecurityIdentifier(
-                    System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null);
-                security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
-                    adminGroup,
-                    System.Security.AccessControl.FileSystemRights.FullControl,
-                    System.Security.AccessControl.AccessControlType.Allow));
-
-                var usersGroup = new System.Security.Principal.SecurityIdentifier(
-                    System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
-                security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
-                    usersGroup,
-                    System.Security.AccessControl.FileSystemRights.Read,
-                    System.Security.AccessControl.AccessControlType.Allow));
-
-                fileInfo.SetAccessControl(security);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Could not set explicit ACLs on {Path}.", path);
         }
     }
 
@@ -116,7 +75,7 @@ public class DpapiTokenVault : ITokenVault
         {
             _pairingCode = GenerateRandomNumericCode(8);
             WritePairingCodeFile();
-            _logger.LogInformation("Rotated pairing code. New code: {Code}", _pairingCode);
+            _logger.LogInformation("Rotated 8-digit printer pairing code.");
             return _pairingCode;
         }
     }
@@ -198,10 +157,22 @@ public class DpapiTokenVault : ITokenVault
             var existing = _devices.FirstOrDefault(d => string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
             if (existing != null)
             {
+                if (existing.IsBlocked)
+                {
+                    _logger.LogWarning("Pairing rejected for blocked device '{DeviceName}' ({DeviceId}) from {IP}", deviceName, deviceId, remoteIp);
+                    return (false, null, "This device has been blocked by the Windows administrator.");
+                }
+
                 existing.AuthToken = authToken;
                 existing.DeviceName = deviceName;
                 existing.RemoteIp = remoteIp;
                 existing.LastUsedAt = DateTime.UtcNow;
+                // Rediscovery / Standard Printer pairing never escalates file permissions.
+                if (existing.SecuritySchemaVersion < 2)
+                {
+                    existing.PermissionLevel = DevicePermissionLevel.PrintOnly;
+                    existing.SecuritySchemaVersion = 2;
+                }
             }
             else
             {
@@ -212,7 +183,9 @@ public class DpapiTokenVault : ITokenVault
                     AuthToken = authToken,
                     RemoteIp = remoteIp,
                     PairedAt = DateTime.UtcNow,
-                    LastUsedAt = DateTime.UtcNow
+                    LastUsedAt = DateTime.UtcNow,
+                    PermissionLevel = DevicePermissionLevel.PrintOnly,
+                    SecuritySchemaVersion = 2
                 });
             }
 
@@ -220,6 +193,86 @@ public class DpapiTokenVault : ITokenVault
             _logger.LogInformation("Successfully paired device '{DeviceName}' ({DeviceId}) from {IP}", deviceName, deviceId, remoteIp);
 
             return (true, authToken, null);
+        }
+    }
+
+    public (bool Success, PairedDevice? Device, bool CreatedNew, string? Error) EnsureDevicePairedForSecureFileAccess(
+        string deviceId,
+        string deviceName,
+        string remoteIp,
+        DevicePermissionLevel permissionLevel,
+        DateTime? fileAccessExpiresAtUtc)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return (false, null, false, "A persistent device identity is required for secure file access.");
+        }
+
+        if (string.IsNullOrWhiteSpace(deviceName)) deviceName = "Mobile Device";
+        if (string.IsNullOrWhiteSpace(remoteIp)) remoteIp = "unknown";
+
+        lock (_lock)
+        {
+            var existing = _devices.FirstOrDefault(d => string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
+            var now = DateTime.UtcNow;
+            if (existing != null)
+            {
+                if (existing.IsBlocked)
+                {
+                    return (false, null, false, "This device is blocked by the administrator.");
+                }
+
+                existing.DeviceName = deviceName;
+                existing.RemoteIp = remoteIp;
+                existing.LastUsedAt = now;
+                existing.PermissionLevel = permissionLevel;
+                existing.FileAccessAuthorizedAtUtc = now;
+                existing.FileAccessExpiresAtUtc = fileAccessExpiresAtUtc;
+                existing.SecuritySchemaVersion = 2;
+                SaveVault();
+                return (true, existing, false, null);
+            }
+
+            var authToken = "UPD-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+            var created = new PairedDevice
+            {
+                DeviceId = deviceId,
+                DeviceName = deviceName,
+                AuthToken = authToken,
+                RemoteIp = remoteIp,
+                PairedAt = now,
+                LastUsedAt = now,
+                PermissionLevel = permissionLevel,
+                FileAccessAuthorizedAtUtc = now,
+                FileAccessExpiresAtUtc = fileAccessExpiresAtUtc,
+                SecuritySchemaVersion = 2
+            };
+            _devices.Add(created);
+            SaveVault();
+            return (true, created, true, null);
+        }
+    }
+
+    public PairedDevice? GetDeviceById(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return null;
+        lock (_lock)
+        {
+            return _devices.FirstOrDefault(d => string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    public bool UpdateDevice(string deviceId, Action<PairedDevice> updater)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return false;
+        lock (_lock)
+        {
+            var device = _devices.FirstOrDefault(d => string.Equals(d.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
+            if (device == null) return false;
+            updater(device);
+            device.SecuritySchemaVersion = 2;
+            SaveVault();
+            return true;
         }
     }
 
@@ -329,8 +382,31 @@ public class DpapiTokenVault : ITokenVault
                 var loaded = JsonSerializer.Deserialize<List<PairedDevice>>(json);
                 if (loaded != null)
                 {
+                    var migrated = 0;
+                    foreach (var d in loaded)
+                    {
+                        if (d.SecuritySchemaVersion < 2)
+                        {
+                            // Requirement 10: Migrate legacy paired devices to Print Only, invalidating any
+                            // unrestricted file access while keeping existing printer pairing intact.
+                            d.PermissionLevel = DevicePermissionLevel.PrintOnly;
+                            d.FileAccessAuthorizedAtUtc = null;
+                            d.FileAccessExpiresAtUtc = null;
+                            d.AllowedFolderIds ??= [];
+                            d.AllowedFolderIds.Clear();
+                            d.SecuritySchemaVersion = 2;
+                            migrated++;
+                        }
+                    }
+
                     _devices.Clear();
                     _devices.AddRange(loaded);
+                    MigratedLegacyDeviceCount = migrated;
+                    if (migrated > 0)
+                    {
+                        SaveVault();
+                        _logger.LogInformation("Migrated {Count} legacy paired device(s) to PrintOnly permission.", migrated);
+                    }
                     _logger.LogInformation("Loaded {Count} paired devices from encrypted vault.", _devices.Count);
                 }
             }

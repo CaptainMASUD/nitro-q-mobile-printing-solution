@@ -15,7 +15,7 @@
         <StackPanel>
             <!-- Header Title -->
             <TextBlock Text="System Dashboard" Style="{StaticResource HeaderTitle}" />
-            <TextBlock Text="Overview of Universal Print background service, queues, devices and shares" Style="{StaticResource HeaderSubtitle}" />
+            <TextBlock Text="Overview of NitroQ background service, queues, devices and shares" Style="{StaticResource HeaderSubtitle}" />
 
             <!-- Service Status Hero Card -->
             <Border Style="{StaticResource CardStyle}">

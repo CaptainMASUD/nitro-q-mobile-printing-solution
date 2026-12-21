@@ -18,11 +18,27 @@ public interface IAgentClient
     string GetActivePairingCode();
     string GetCertificateFingerprint();
     Task<List<PairedDevice>> GetPairedDevicesAsync(int port = 9123);
+    Task<List<PrinterInfo>> GetAgentPrintersAsync(int port = 9123);
     Task<bool> RevokeDeviceAsync(string deviceId, int port = 9123);
     Task<string> RotatePairingCodeAsync(int port = 9123);
     Task<List<PrintJobRecord>> GetPrintJobsAsync(int port = 9123);
     Task ClearPrintJobsAsync(int port = 9123);
+    Task<JobControlResponse> ControlPrintJobAsync(string jobId, string action, int port = 9123);
     Task<PrintJobResponse> PrintTestPageAsync(string printerName, int port = 9123);
+    Task<PrintJobResponse> PrintLocalPdfAsync(string printerName, string filePath, int copies = 1, bool landscape = false, int port = 9123);
+    Task<PrintJobResponse> SubmitPrintJobAsync(IpcPrintSubmission submission, int port = 9123);
+
+    Task<SecurityControlStateDto?> GetSecurityControlStateAsync(int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetFileSharingEnabledAsync(bool enabled, int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetFileDeviceLimitAsync(int? maxFileDevices, int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetSessionTimeoutAsync(int minutes, int port = 9123);
+    Task<SecureQrIssueResult> GenerateSecureFileQrAsync(string? targetDeviceId, DevicePermissionLevel permissionLevel, int? accessDurationHours = null, int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetDevicePermissionAsync(string deviceId, DevicePermissionLevel permissionLevel, List<string>? allowedFolderIds = null, DateTime? expiresAtUtc = null, int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> RevokeFileAccessAsync(string deviceId, int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetDeviceBlockedAsync(string deviceId, bool blocked, int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> SaveAuthorizedFolderAsync(AuthorizedFolderRule rule, int port = 9123);
+    Task<(bool Success, SecurityControlStateDto? State, string? Error)> RemoveAuthorizedFolderAsync(string folderId, int port = 9123);
+    Task<bool> ClearSecurityAuditLogsAsync(int port = 9123);
 }
 
 public class AgentClient : IAgentClient
@@ -48,13 +64,13 @@ public class AgentClient : IAgentClient
 
         _httpClient = new HttpClient(handler)
         {
-            Timeout = TimeSpan.FromSeconds(5)
+            Timeout = TimeSpan.FromMilliseconds(1500)
         };
     }
 
     #region Named Pipe IPC
 
-    private async Task<IpcResponse?> SendIpcRequestAsync(string action, string? parameter = null, int timeoutMs = 2500)
+    private async Task<IpcResponse?> SendIpcRequestAsync(string action, string? parameter = null, int timeoutMs = 450)
     {
         if (!OperatingSystem.IsWindows()) return null;
 
@@ -116,7 +132,7 @@ public class AgentClient : IAgentClient
     public async Task<bool> IsAgentRespondingAsync(int port = 9123)
     {
         // 1. Try secure Named Pipe IPC first
-        var ipc = await SendIpcRequestAsync(IpcActions.GetStatus, timeoutMs: 1500);
+        var ipc = await SendIpcRequestAsync(IpcActions.GetStatus, timeoutMs: 450);
         if (ipc != null && ipc.Success)
         {
             UpdateCachedStatusFromIpc(ipc.DataJson);
@@ -295,6 +311,20 @@ public class AgentClient : IAgentClient
         return LoadVaultReadOnly();
     }
 
+    public async Task<List<PrinterInfo>> GetAgentPrintersAsync(int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.GetPrinters, timeoutMs: 800);
+        if (ipc != null && ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<List<PrinterInfo>>(ipc.DataJson) ?? [];
+            }
+            catch { }
+        }
+        return [];
+    }
+
     public async Task<bool> RevokeDeviceAsync(string deviceId, int port = 9123)
     {
         // 1. Try Named Pipe IPC first
@@ -422,6 +452,55 @@ public class AgentClient : IAgentClient
         catch { }
     }
 
+    public async Task<JobControlResponse> ControlPrintJobAsync(string jobId, string action, int port = 9123)
+    {
+        var ipcAction = action.ToLowerInvariant() switch
+        {
+            "pause" => IpcActions.PauseJob,
+            "resume" => IpcActions.ResumeJob,
+            "cancel" => IpcActions.CancelJob,
+            _ => action
+        };
+
+        var ipc = await SendIpcRequestAsync(ipcAction, jobId);
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+            {
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize<JobControlResponse>(ipc.DataJson);
+                    if (parsed != null) return parsed;
+                }
+                catch { }
+            }
+            if (!string.IsNullOrWhiteSpace(ipc.Error))
+            {
+                return new JobControlResponse
+                {
+                    Success = false,
+                    JobUuid = jobId,
+                    Error = ipc.Message ?? ipc.Error
+                };
+            }
+        }
+
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/jobs/{Uri.EscapeDataString(jobId)}/{Uri.EscapeDataString(action)}");
+            AttachAdminToken(req);
+            var res = await _httpClient.SendAsync(req);
+            var body = await res.Content.ReadFromJsonAsync<JobControlResponse>();
+            if (body != null) return body;
+        }
+        catch (Exception ex)
+        {
+            return new JobControlResponse { Success = false, JobUuid = jobId, Error = ex.Message };
+        }
+
+        return new JobControlResponse { Success = false, JobUuid = jobId, Error = "Agent unavailable or insufficient permissions." };
+    }
+
     public async Task<PrintJobResponse> PrintTestPageAsync(string printerName, int port = 9123)
     {
         var testPdf = GenerateVectorTestPdf(printerName);
@@ -430,7 +509,7 @@ public class AgentClient : IAgentClient
 
         var token = GetOrCreateTestToken();
 
-        var request = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/print?printer={Uri.EscapeDataString(printerName)}&jobName={Uri.EscapeDataString("Universal Print Test Page")}")
+        var request = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/print?printer={Uri.EscapeDataString(printerName)}&jobName={Uri.EscapeDataString("NitroQ Test Page")}")
         {
             Content = content
         };
@@ -449,6 +528,116 @@ public class AgentClient : IAgentClient
             Printer = printerName,
             Message = $"HTTP {response.StatusCode}"
         };
+    }
+
+    public async Task<PrintJobResponse> PrintLocalPdfAsync(
+        string printerName,
+        string filePath,
+        int copies = 1,
+        bool landscape = false,
+        int port = 9123)
+    {
+        if (!File.Exists(filePath))
+        {
+            return new PrintJobResponse { Success = false, Printer = printerName, Error = "Selected PDF file was not found." };
+        }
+
+        var pdfBytes = await File.ReadAllBytesAsync(filePath);
+        return await SubmitPrintJobAsync(
+            new IpcPrintSubmission
+            {
+                PrinterName = printerName,
+                DocumentName = Path.GetFileName(filePath),
+                ClientName = $"Windows Desktop ({Environment.UserName})",
+                PdfBase64 = Convert.ToBase64String(pdfBytes),
+                Copies = Math.Clamp(copies, 1, 99),
+                Orientation = landscape ? "landscape" : "portrait",
+                PaperSize = "A4",
+                FitToPage = true,
+                WaitForDispatch = true
+            },
+            port);
+    }
+
+    public async Task<PrintJobResponse> SubmitPrintJobAsync(IpcPrintSubmission submission, int port = 9123)
+    {
+        if (string.IsNullOrWhiteSpace(submission.PrinterName))
+        {
+            return new PrintJobResponse { Success = false, Error = "Please select a printer." };
+        }
+        if (string.IsNullOrWhiteSpace(submission.PdfBase64))
+        {
+            return new PrintJobResponse { Success = false, Printer = submission.PrinterName, Error = "Document payload is empty." };
+        }
+
+        var ipcJson = JsonSerializer.Serialize(submission);
+        var ipc = await SendIpcRequestAsync(IpcActions.SubmitPrintJob, ipcJson, timeoutMs: 45000);
+        if (ipc != null)
+        {
+            if (!string.IsNullOrWhiteSpace(ipc.DataJson))
+            {
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize<PrintJobResponse>(ipc.DataJson);
+                    if (parsed != null) return parsed;
+                }
+                catch { }
+            }
+
+            if (!ipc.Success)
+            {
+                return new PrintJobResponse
+                {
+                    Success = false,
+                    Printer = submission.PrinterName,
+                    Error = ipc.Message ?? ipc.Error ?? "Could not send document to the print service."
+                };
+            }
+        }
+
+        // HTTP loopback fallback when Named Pipe is unreachable (admin-only token)
+        try
+        {
+            var token = GetAdminToken();
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                return new PrintJobResponse
+                {
+                    Success = false,
+                    Printer = submission.PrinterName,
+                    Error = "NitroQ Background Print Service is not running. Start the service on Dashboard first."
+                };
+            }
+
+            var pdfBytes = Convert.FromBase64String(submission.PdfBase64);
+            var jobName = string.IsNullOrWhiteSpace(submission.DocumentName) ? "Desktop Document.pdf" : submission.DocumentName;
+            var orientation = string.Equals(submission.Orientation, "landscape", StringComparison.OrdinalIgnoreCase) ? "landscape" : "portrait";
+            var url = $"https://127.0.0.1:{port}/admin/print?printer={Uri.EscapeDataString(submission.PrinterName)}&jobName={Uri.EscapeDataString(jobName)}&copies={Math.Clamp(submission.Copies, 1, 99)}&orientation={orientation}";
+
+            var content = new ByteArrayContent(pdfBytes);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+
+            var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+            request.Headers.Add("X-Print-Auth-Token", token);
+
+            var response = await _httpClient.SendAsync(request);
+            var body = await response.Content.ReadFromJsonAsync<PrintJobResponse>();
+            return body ?? new PrintJobResponse
+            {
+                Success = response.IsSuccessStatusCode,
+                Printer = submission.PrinterName,
+                Message = $"HTTP {response.StatusCode}"
+            };
+        }
+        catch (Exception ex)
+        {
+            return new PrintJobResponse
+            {
+                Success = false,
+                Printer = submission.PrinterName,
+                Error = $"Could not reach print service: {ex.Message}"
+            };
+        }
     }
 
     private string? GetOrCreateTestToken()
@@ -493,7 +682,7 @@ public class AgentClient : IAgentClient
         streamText.AppendLine("BT");
         streamText.AppendLine("/F1 22 Tf");
         streamText.AppendLine("72 700 Td");
-        streamText.AppendLine("(Universal Print - Test Page) Tj");
+        streamText.AppendLine("(NitroQ - Test Page) Tj");
         streamText.AppendLine("/F1 12 Tf");
         streamText.AppendLine("0 -36 Td");
         streamText.AppendLine($"({EscapePdfText($"Printer: {printerName}")}) Tj");
@@ -502,7 +691,7 @@ public class AgentClient : IAgentClient
         streamText.AppendLine("0 -20 Td");
         streamText.AppendLine($"({EscapePdfText($"Host: {Environment.MachineName}")}) Tj");
         streamText.AppendLine("0 -20 Td");
-        streamText.AppendLine("(Engine: Universal Print Windows Agent C# .NET 10) Tj");
+        streamText.AppendLine("(Engine: NitroQ Windows Agent C# .NET 10) Tj");
         streamText.AppendLine("0 -20 Td");
         streamText.AppendLine("(Status: Windows Spooler Verification Test Passed) Tj");
         streamText.AppendLine("ET");
@@ -533,5 +722,300 @@ public class AgentClient : IAgentClient
     private static string EscapePdfText(string text)
     {
         return text.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)");
+    }
+
+    public async Task<SecurityControlStateDto?> GetSecurityControlStateAsync(int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.GetSecurityState);
+        if (ipc != null && ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson);
+            }
+            catch { }
+        }
+
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, $"https://127.0.0.1:{port}/admin/security/state");
+            AttachAdminToken(req);
+            var resp = await _httpClient.SendAsync(req);
+            if (resp.IsSuccessStatusCode)
+            {
+                return await resp.Content.ReadFromJsonAsync<SecurityControlStateDto>();
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetFileSharingEnabledAsync(bool enabled, int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.SetFileSharingEnabled, enabled.ToString());
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        return await SendAdminSecurityPostAsync(
+            $"https://127.0.0.1:{port}/admin/security/master?enabled={enabled.ToString().ToLowerInvariant()}", null);
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetFileDeviceLimitAsync(int? maxFileDevices, int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.SetFileDeviceLimit, maxFileDevices?.ToString() ?? "unlimited");
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        return await SendAdminSecurityPostAsync(
+            $"https://127.0.0.1:{port}/admin/security/limit",
+            new { maxFileDevices });
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetSessionTimeoutAsync(int minutes, int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.SetSessionTimeout, minutes.ToString());
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        return await SendAdminSecurityPostAsync(
+            $"https://127.0.0.1:{port}/admin/security/session-timeout?minutes={minutes}", null);
+    }
+
+    public async Task<SecureQrIssueResult> GenerateSecureFileQrAsync(
+        string? targetDeviceId,
+        DevicePermissionLevel permissionLevel,
+        int? accessDurationHours = null,
+        int port = 9123)
+    {
+        var bodyObj = new
+        {
+            targetDeviceId,
+            permissionLevel = permissionLevel.ToString(),
+            accessDurationHours
+        };
+
+        var ipc = await SendIpcRequestAsync(IpcActions.GenerateSecureFileQr, JsonSerializer.Serialize(bodyObj));
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+            {
+                return JsonSerializer.Deserialize<SecureQrIssueResult>(ipc.DataJson) ?? new SecureQrIssueResult { Success = false, Error = "Empty IPC response." };
+            }
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+            {
+                return new SecureQrIssueResult { Success = false, Error = ipc.Message ?? "Failed to issue Secure File QR." };
+            }
+        }
+
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/security/qr")
+            {
+                Content = JsonContent.Create(bodyObj)
+            };
+            AttachAdminToken(req);
+            var resp = await _httpClient.SendAsync(req);
+            var parsed = await resp.Content.ReadFromJsonAsync<SecureQrIssueResult>();
+            return parsed ?? new SecureQrIssueResult { Success = false, Error = $"HTTP {(int)resp.StatusCode}" };
+        }
+        catch (Exception ex)
+        {
+            return new SecureQrIssueResult { Success = false, Error = ex.Message };
+        }
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetDevicePermissionAsync(
+        string deviceId,
+        DevicePermissionLevel permissionLevel,
+        List<string>? allowedFolderIds = null,
+        DateTime? expiresAtUtc = null,
+        int port = 9123)
+    {
+        var bodyObj = new
+        {
+            deviceId,
+            permissionLevel = permissionLevel.ToString(),
+            allowedFolderIds,
+            fileAccessExpiresAtUtc = expiresAtUtc?.ToString("o")
+        };
+
+        var ipc = await SendIpcRequestAsync(IpcActions.SetDevicePermission, JsonSerializer.Serialize(bodyObj));
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        return await SendAdminSecurityPostAsync(
+            $"https://127.0.0.1:{port}/admin/security/devices/{Uri.EscapeDataString(deviceId)}/permission",
+            bodyObj);
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> RevokeFileAccessAsync(string deviceId, int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.RevokeFileAccess, deviceId);
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        return await SendAdminSecurityPostAsync(
+            $"https://127.0.0.1:{port}/admin/security/devices/{Uri.EscapeDataString(deviceId)}/revoke-files", null);
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> SetDeviceBlockedAsync(string deviceId, bool blocked, int port = 9123)
+    {
+        var bodyObj = new { deviceId, blocked };
+        var ipc = await SendIpcRequestAsync(IpcActions.SetDeviceBlocked, JsonSerializer.Serialize(bodyObj));
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        return await SendAdminSecurityPostAsync(
+            $"https://127.0.0.1:{port}/admin/security/devices/{Uri.EscapeDataString(deviceId)}/block?blocked={blocked.ToString().ToLowerInvariant()}", null);
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> SaveAuthorizedFolderAsync(AuthorizedFolderRule rule, int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.SaveAuthorizedFolder, JsonSerializer.Serialize(rule));
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/security/folders")
+            {
+                Content = JsonContent.Create(rule)
+            };
+            AttachAdminToken(req);
+            var resp = await _httpClient.SendAsync(req);
+            var raw = await resp.Content.ReadAsStringAsync();
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(raw);
+                if (doc.RootElement.TryGetProperty("state", out var st))
+                {
+                    return (true, st.Deserialize<SecurityControlStateDto>(), null);
+                }
+                return (true, await GetSecurityControlStateAsync(port), null);
+            }
+            return (false, null, ExtractErrorFromJson(raw, $"HTTP {(int)resp.StatusCode}"));
+        }
+        catch (Exception ex)
+        {
+            return (false, null, ex.Message);
+        }
+    }
+
+    public async Task<(bool Success, SecurityControlStateDto? State, string? Error)> RemoveAuthorizedFolderAsync(string folderId, int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.RemoveAuthorizedFolder, folderId);
+        if (ipc != null)
+        {
+            if (ipc.Success && !string.IsNullOrWhiteSpace(ipc.DataJson))
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(ipc.DataJson), null);
+            if (!string.Equals(ipc.Error, "AccessDenied", StringComparison.OrdinalIgnoreCase))
+                return (false, null, ipc.Message);
+        }
+
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Delete, $"https://127.0.0.1:{port}/admin/security/folders/{Uri.EscapeDataString(folderId)}");
+            AttachAdminToken(req);
+            var resp = await _httpClient.SendAsync(req);
+            var raw = await resp.Content.ReadAsStringAsync();
+            if (resp.IsSuccessStatusCode)
+            {
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(raw), null);
+            }
+            return (false, null, ExtractErrorFromJson(raw, $"HTTP {(int)resp.StatusCode}"));
+        }
+        catch (Exception ex)
+        {
+            return (false, null, ex.Message);
+        }
+    }
+
+    public async Task<bool> ClearSecurityAuditLogsAsync(int port = 9123)
+    {
+        var ipc = await SendIpcRequestAsync(IpcActions.ClearAuditLogs);
+        if (ipc != null && ipc.Success) return true;
+
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://127.0.0.1:{port}/admin/security/audit/clear");
+            AttachAdminToken(req);
+            var resp = await _httpClient.SendAsync(req);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task<(bool Success, SecurityControlStateDto? State, string? Error)> SendAdminSecurityPostAsync(string url, object? jsonBody)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, url);
+            if (jsonBody != null)
+            {
+                req.Content = JsonContent.Create(jsonBody);
+            }
+            AttachAdminToken(req);
+            var resp = await _httpClient.SendAsync(req);
+            var raw = await resp.Content.ReadAsStringAsync();
+            if (resp.IsSuccessStatusCode)
+            {
+                return (true, JsonSerializer.Deserialize<SecurityControlStateDto>(raw), null);
+            }
+            return (false, null, ExtractErrorFromJson(raw, $"HTTP {(int)resp.StatusCode}"));
+        }
+        catch (Exception ex)
+        {
+            return (false, null, ex.Message);
+        }
+    }
+
+    private static string ExtractErrorFromJson(string raw, string fallback)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String)
+                return err.GetString() ?? fallback;
+        }
+        catch { }
+        return fallback;
     }
 }

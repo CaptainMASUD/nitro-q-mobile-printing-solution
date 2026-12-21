@@ -58,7 +58,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Core top elements always visible
-        expect(find.text('Universal Print v2.0'), findsOneWidget);
+        expect(find.bySemanticsLabel('NitroQ'), findsOneWidget);
         expect(find.textContaining('Print anywhere'), findsOneWidget);
         expect(find.textContaining('Choose Document'), findsOneWidget);
         expect(find.text('Quick Actions'), findsOneWidget);

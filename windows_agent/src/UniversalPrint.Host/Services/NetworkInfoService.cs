@@ -5,10 +5,23 @@ using UniversalPrint.Shared.Models;
 
 namespace UniversalPrint.Host.Services;
 
+public class NetworkAdapterSummary
+{
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string IpAddress { get; set; } = string.Empty;
+    public string AdapterType { get; set; } = "Network";
+    public bool HasGateway { get; set; }
+    public bool IsVirtual { get; set; }
+    public bool IsPreferred { get; set; }
+    public int Priority { get; set; }
+}
+
 public interface INetworkInfoService
 {
     HostConnectionInfo GetConnectionInfo(int httpsPort = 9123, int discoveryPort = 9124);
     string GetPreferredIp();
+    List<NetworkAdapterSummary> GetAdapters();
 }
 
 public class NetworkInfoService : INetworkInfoService
@@ -38,6 +51,98 @@ public class NetworkInfoService : INetworkInfoService
         var lanIp = ips.FirstOrDefault(ip =>
             ip.StartsWith("192.168.") || ip.StartsWith("10.") || IsRfc1918172(ip));
         return lanIp ?? ips.FirstOrDefault() ?? "127.0.0.1";
+    }
+
+    public List<NetworkAdapterSummary> GetAdapters()
+    {
+        var preferred = GetPreferredIp();
+        var results = new List<NetworkAdapterSummary>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+                {
+                    continue;
+                }
+
+                var ipProps = ni.GetIPProperties();
+                var hasGateway = ipProps.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == AddressFamily.InterNetwork &&
+                    !IPAddress.IsLoopback(g.Address) &&
+                    !g.Address.Equals(IPAddress.Any));
+                var isVirtual = IsVirtualAdapter(ni);
+                var isWireless = ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
+                var isEthernet = ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet;
+                var isHotspot = ni.Description.Contains("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase) ||
+                                ni.Name.Contains("Local Area Connection*", StringComparison.OrdinalIgnoreCase);
+
+                var typeLabel = isHotspot
+                    ? "Mobile Hotspot"
+                    : isWireless
+                        ? "Wi-Fi"
+                        : isEthernet
+                            ? "Ethernet"
+                            : "Network";
+
+                foreach (var addr in ipProps.UnicastAddresses)
+                {
+                    if (addr.Address.AddressFamily != AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(addr.Address))
+                    {
+                        continue;
+                    }
+
+                    var ipStr = addr.Address.ToString();
+                    if (ipStr.StartsWith("169.254.")) continue;
+
+                    int priority = 10;
+                    if (!isVirtual && (isWireless || isEthernet) && hasGateway) priority = 0;
+                    else if (!isVirtual && hasGateway) priority = 1;
+                    else if (!isVirtual && (isWireless || isEthernet)) priority = 2;
+                    else if (!isVirtual) priority = 3;
+                    else if (hasGateway) priority = 4;
+
+                    if (!results.Any(r => r.IpAddress == ipStr))
+                    {
+                        results.Add(new NetworkAdapterSummary
+                        {
+                            Name = ni.Name,
+                            Description = ni.Description,
+                            IpAddress = ipStr,
+                            AdapterType = typeLabel,
+                            HasGateway = hasGateway,
+                            IsVirtual = isVirtual,
+                            IsPreferred = string.Equals(ipStr, preferred, StringComparison.OrdinalIgnoreCase),
+                            Priority = priority
+                        });
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // fallback
+        }
+
+        var ordered = results.OrderBy(r => r.Priority).ThenBy(r => r.Name).ToList();
+        if (ordered.Count == 0)
+        {
+            ordered.Add(new NetworkAdapterSummary
+            {
+                Name = "Loopback",
+                Description = "LocalHost Fallback",
+                IpAddress = "127.0.0.1",
+                AdapterType = "Loopback",
+                HasGateway = false,
+                IsVirtual = false,
+                IsPreferred = true,
+                Priority = 99
+            });
+        }
+        return ordered;
     }
 
     private static bool IsRfc1918172(string ip)

@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/painting.dart' as painting;
 import 'package:flutter/services.dart';
+import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:xml/xml.dart';
@@ -65,24 +70,71 @@ class SelectedDocument {
       'pdf' => 'PDF document',
       'jpg' || 'jpeg' || 'png' => 'Image',
       'docx' => 'Word document (text-only conversion)',
+      'xlsx' || 'xlsm' => 'Excel spreadsheet (table conversion)',
       'txt' || 'csv' => 'Text document',
+      'html' || 'htm' => 'Web page (HTML)',
+      'eml' => 'Email message (.eml)',
       _ => 'File',
     };
   }
+}
+
+class ExcelSheetData {
+  const ExcelSheetData({required this.name, required this.rows});
+
+  final String name;
+  final List<List<String>> rows;
 }
 
 class DocumentService {
   DocumentService({
     this.regularFont,
     this.boldFont,
+    this.enableShapedFallback = false,
     PdfPageRasterizer? pdfRasterizer,
   }) : _pdfRasterizer = pdfRasterizer;
 
   final pw.Font? regularFont;
   final pw.Font? boldFont;
+  final bool enableShapedFallback;
   final PdfPageRasterizer? _pdfRasterizer;
 
-  static const acceptedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'txt', 'csv', 'docx'];
+  /// Loads NitroQ's bundled TrueType Unicode fonts (`PlusJakartaSans`) and enables
+  /// Skia/HarfBuzz shaping fallback for complex scripts like Bengali.
+  static Future<DocumentService> loadWithBundledFonts({
+    bool enableShapedFallback = true,
+  }) async {
+    pw.Font? reg;
+    pw.Font? bold;
+    try {
+      final regData = await rootBundle.load('assets/fonts/PlusJakartaSans-Regular.ttf');
+      reg = pw.Font.ttf(regData);
+    } catch (_) {}
+    try {
+      final boldData = await rootBundle.load('assets/fonts/PlusJakartaSans-Bold.ttf');
+      bold = pw.Font.ttf(boldData);
+    } catch (_) {}
+    return DocumentService(
+      regularFont: reg,
+      boldFont: bold,
+      enableShapedFallback: enableShapedFallback,
+    );
+  }
+
+  static const acceptedExtensions = [
+    'pdf',
+    'jpg',
+    'jpeg',
+    'png',
+    'txt',
+    'csv',
+    'html',
+    'htm',
+    'eml',
+    'docx',
+    'xlsx',
+    'xlsm',
+  ];
 
   /// Checks if a string contains any Bengali script code points (U+0980 to U+09FF).
   static bool containsBengali(String text) {
@@ -182,14 +234,20 @@ class DocumentService {
       if (document.extension == 'txt' || document.extension == 'csv') {
         final text = utf8.decode(document.bytes, allowMalformed: true);
         if (containsBengali(text)) {
-          return 'Bengali text detected: export to PDF from Docs/Notes first so conjunct letters shape properly.';
+          return 'Bengali text detected: rendered automatically with system complex-script shaping.';
         }
       } else if (document.extension == 'docx') {
         final text = extractDocxText(document.bytes);
         if (containsBengali(text)) {
-          return 'Bengali text detected inside DOCX: export to PDF from Word or Google Docs first.';
+          return 'Bengali text detected inside DOCX: rendered with text layout and system Indic font shaping.';
         }
         return 'DOCX prints text structure only; for exact fonts, tables, or images export as PDF.';
+      } else if (document.extension == 'xlsx' || document.extension == 'xlsm') {
+        final text = extractXlsxText(document.bytes);
+        if (containsBengali(text)) {
+          return 'Bengali text detected inside Excel: rendered via table text with system Indic font shaping.';
+        }
+        return 'Excel prints sheet cell values as tables; for formulas, charts, or exact column widths export as PDF.';
       }
     } catch (_) {}
     return null;
@@ -224,9 +282,26 @@ class DocumentService {
           utf8.decode(document.bytes, allowMalformed: true),
           options: options,
         );
+      case 'html':
+      case 'htm':
+        return _textToPdfResult(
+          extractHtmlText(utf8.decode(document.bytes, allowMalformed: true)),
+          options: options,
+        );
+      case 'eml':
+        return _textToPdfResult(
+          extractEmlText(document.bytes),
+          options: options,
+        );
       case 'docx':
         return _textToPdfResult(
           extractDocxText(document.bytes),
+          options: options,
+        );
+      case 'xlsx':
+      case 'xlsm':
+        return _xlsxToPdfResult(
+          extractXlsxSheets(document.bytes),
           options: options,
         );
       default:
@@ -240,6 +315,121 @@ class DocumentService {
   }) async {
     final prepared = await preparePdf(document, options: options);
     return prepared.bytes;
+  }
+
+  /// Renders complex Unicode scripts (including Bengali ligatures/matras)
+  /// through Flutter's native HarfBuzz/Skia text shaper onto paginated PDF sheets.
+  Future<PreparedPdfResult> renderShapedTextAsPdf(
+    String content, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
+    if (content.trim().isEmpty) {
+      throw const FormatException('No text was found to print.');
+    }
+
+    final pageFormat =
+        options.paperSize.pdfPageFormat(landscape: options.landscape);
+    const scale = 2.0; // ~144 DPI crisp text rendering
+    final marginPts = options.scaleMode == PrintScaleMode.actual ? 24.0 : 38.0;
+    final pageWidthPx = pageFormat.width * scale;
+    final pageHeightPx = pageFormat.height * scale;
+    final marginPx = marginPts * scale;
+    final contentWidthPx = pageWidthPx - (marginPx * 2);
+    final contentHeightPx = pageHeightPx - (marginPx * 2);
+
+    final painter = painting.TextPainter(
+      text: painting.TextSpan(
+        text: content,
+        style: const painting.TextStyle(
+          color: ui.Color(0xFF0F172A),
+          fontSize: 11.5 * scale,
+          height: 1.48,
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout(maxWidth: contentWidthPx);
+
+    final lines = painter.computeLineMetrics();
+    final pageImages = <Uint8List>[];
+
+    var startLine = 0;
+    while (startLine < lines.length || pageImages.isEmpty) {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(
+        recorder,
+        ui.Rect.fromLTWH(0, 0, pageWidthPx, pageHeightPx),
+      );
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, pageWidthPx, pageHeightPx),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+
+      double pageTopY = startLine < lines.length
+          ? lines[startLine].baseline - lines[startLine].ascent
+          : 0.0;
+      var endLine = startLine;
+      double usedHeight = 0;
+
+      while (endLine < lines.length) {
+        final lm = lines[endLine];
+        final lineBottom = (lm.baseline + lm.descent) - pageTopY;
+        if (lineBottom > contentHeightPx && endLine > startLine) {
+          break;
+        }
+        usedHeight = lineBottom;
+        endLine++;
+      }
+      if (endLine == startLine && startLine < lines.length) {
+        endLine++;
+        usedHeight = contentHeightPx;
+      }
+
+      canvas.save();
+      canvas.clipRect(
+        ui.Rect.fromLTWH(marginPx, marginPx, contentWidthPx, usedHeight.clamp(1.0, contentHeightPx)),
+      );
+      painter.paint(canvas, ui.Offset(marginPx, marginPx - pageTopY));
+      canvas.restore();
+
+      final picture = recorder.endRecording();
+      final img = await picture.toImage(
+        pageWidthPx.round(),
+        pageHeightPx.round(),
+      );
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+      img.dispose();
+      picture.dispose();
+      if (byteData != null) {
+        pageImages.add(byteData.buffer.asUint8List());
+      }
+      startLine = endLine;
+      if (startLine >= lines.length) break;
+    }
+    painter.dispose();
+
+    final selectedIndices =
+        PrintJobOptions.resolveZeroBasedPages(options, pageImages.length);
+    final pdf = pw.Document(compress: true);
+    for (final idx in selectedIndices) {
+      final imgProvider = pw.MemoryImage(pageImages[idx]);
+      pdf.addPage(
+        pw.Page(
+          pageFormat: pageFormat,
+          margin: pw.EdgeInsets.zero,
+          build: (_) => pw.FullPage(
+            ignoreMargins: true,
+            child: pw.Image(imgProvider, fit: pw.BoxFit.contain),
+          ),
+        ),
+      );
+    }
+
+    return PreparedPdfResult(
+      bytes: await pdf.save(),
+      pageCount: selectedIndices.length,
+      pageRangeAppliedInPdf: true,
+      layoutAppliedInPdf: true,
+    );
   }
 
   static Future<({int totalPages, Map<int, RasterizedPdfPage> pages})>
@@ -487,6 +677,9 @@ class DocumentService {
 
     // Check for Bengali complex script
     if (containsBengali(content)) {
+      if (enableShapedFallback) {
+        return renderShapedTextAsPdf(content, options: options);
+      }
       throw const FormatException(
         'Bengali text detected: In-app vector PDF generation does not support complex Indic font shaping (matras and conjunct ligatures). '
         'To print Bengali documents correctly:\n'
@@ -650,5 +843,627 @@ class DocumentService {
       }
     }
     return pBuffer.toString().trimRight();
+  }
+
+  /// Extracts worksheet tables from an XLSX/XLSM (OpenXML SpreadsheetML) byte stream.
+  static List<ExcelSheetData> extractXlsxSheets(Uint8List bytes) {
+    try {
+      final archive = ZipDecoder().decodeBytes(bytes);
+      final workbookFile = archive.findFile('xl/workbook.xml');
+      if (workbookFile == null) {
+        throw const FormatException(
+          'Not a valid XLSX workbook (missing xl/workbook.xml).',
+        );
+      }
+
+      // 1. Parse shared strings table (xl/sharedStrings.xml) if present
+      final sharedStrings = <String>[];
+      final sharedFile = archive.findFile('xl/sharedStrings.xml');
+      if (sharedFile != null) {
+        final sData = sharedFile.readBytes();
+        if (sData != null) {
+          final sXml = XmlDocument.parse(utf8.decode(sData, allowMalformed: true));
+          for (final si in sXml.rootElement.childElements.where((e) => e.name.local == 'si')) {
+            final sb = StringBuffer();
+            for (final child in si.childElements) {
+              if (child.name.local == 't') {
+                sb.write(child.innerText);
+              } else if (child.name.local == 'r') {
+                for (final t in child.childElements.where((e) => e.name.local == 't')) {
+                  sb.write(t.innerText);
+                }
+              }
+            }
+            sharedStrings.add(sb.toString());
+          }
+        }
+      }
+
+      // 2. Map relationship IDs -> worksheet archive paths
+      final relTargets = <String, String>{};
+      final relsFile = archive.findFile('xl/_rels/workbook.xml.rels');
+      if (relsFile != null) {
+        final rData = relsFile.readBytes();
+        if (rData != null) {
+          final rXml = XmlDocument.parse(utf8.decode(rData, allowMalformed: true));
+          for (final rel in rXml.descendants.whereType<XmlElement>().where((e) => e.name.local == 'Relationship')) {
+            final id = rel.getAttribute('Id');
+            final target = rel.getAttribute('Target');
+            if (id != null && target != null) {
+              var normalized = target.replaceAll('\\', '/');
+              if (normalized.startsWith('/')) {
+                normalized = normalized.substring(1);
+              } else if (!normalized.startsWith('xl/')) {
+                normalized = 'xl/$normalized';
+              }
+              relTargets[id] = normalized;
+            }
+          }
+        }
+      }
+
+      // 3. Collect ordered (name, archivePath) sheets
+      final wbData = workbookFile.readBytes();
+      if (wbData == null) {
+        throw const FormatException('Excel workbook is unreadable.');
+      }
+      final wbXml = XmlDocument.parse(utf8.decode(wbData, allowMalformed: true));
+      final sheetEntries = <({String name, String path})>[];
+      var sheetSeq = 1;
+      for (final sheetElem in wbXml.descendants.whereType<XmlElement>().where((e) => e.name.local == 'sheet')) {
+        final name = sheetElem.getAttribute('name') ?? 'Sheet$sheetSeq';
+        final rId = sheetElem.getAttribute('r:id') ??
+            sheetElem.attributes
+                .where((a) => a.name.local == 'id')
+                .map((a) => a.value)
+                .firstOrNull;
+        final mappedPath = rId != null ? relTargets[rId] : null;
+        final fallbackPath = 'xl/worksheets/sheet$sheetSeq.xml';
+        sheetEntries.add((name: name, path: mappedPath ?? fallbackPath));
+        sheetSeq++;
+      }
+
+      final sheets = <ExcelSheetData>[];
+      for (final entry in sheetEntries) {
+        final wsFile = archive.findFile(entry.path);
+        if (wsFile == null) continue;
+        final wsBytes = wsFile.readBytes();
+        if (wsBytes == null) continue;
+
+        final wsXml = XmlDocument.parse(utf8.decode(wsBytes, allowMalformed: true));
+        final sheetData = wsXml.descendants
+            .whereType<XmlElement>()
+            .where((e) => e.name.local == 'sheetData')
+            .firstOrNull;
+        if (sheetData == null) continue;
+
+        final rawRows = <List<String>>[];
+        var maxCols = 0;
+
+        for (final rowElem in sheetData.childElements.where((e) => e.name.local == 'row')) {
+          final cellsByCol = <int, String>{};
+          var sequentialCol = 0;
+          for (final cell in rowElem.childElements.where((e) => e.name.local == 'c')) {
+            final ref = cell.getAttribute('r');
+            final colIdx = ref != null ? _excelColumnIndex(ref) : sequentialCol;
+            sequentialCol = colIdx + 1;
+
+            final cellType = cell.getAttribute('t') ?? '';
+            String val = '';
+            if (cellType == 'inlineStr') {
+              val = cell.descendants
+                  .whereType<XmlElement>()
+                  .where((e) => e.name.local == 't')
+                  .map((e) => e.innerText)
+                  .join();
+            } else {
+              final vText = cell.childElements
+                  .where((e) => e.name.local == 'v')
+                  .map((e) => e.innerText)
+                  .firstOrNull ?? '';
+              if (cellType == 's') {
+                final idx = int.tryParse(vText);
+                if (idx != null && idx >= 0 && idx < sharedStrings.length) {
+                  val = sharedStrings[idx];
+                }
+              } else if (cellType == 'b') {
+                val = vText == '1' ? 'TRUE' : 'FALSE';
+              } else {
+                val = vText;
+              }
+            }
+
+            if (val.isNotEmpty) {
+              cellsByCol[colIdx] = val;
+              if (colIdx + 1 > maxCols) maxCols = colIdx + 1;
+            }
+          }
+
+          if (cellsByCol.isNotEmpty) {
+            final rowMax = cellsByCol.keys.reduce(math.max) + 1;
+            rawRows.add([
+              for (var c = 0; c < rowMax; c++) cellsByCol[c] ?? '',
+            ]);
+          }
+        }
+
+        if (rawRows.isNotEmpty && maxCols > 0) {
+          final normalized = [
+            for (final r in rawRows)
+              [for (var c = 0; c < maxCols; c++) c < r.length ? r[c] : ''],
+          ];
+          sheets.add(ExcelSheetData(name: entry.name, rows: normalized));
+        }
+      }
+
+      if (sheets.isEmpty) {
+        throw const FormatException('No printable cell data found in this Excel workbook.');
+      }
+      return sheets;
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      throw FormatException('Cannot read Excel workbook: $e');
+    }
+  }
+
+  static int _excelColumnIndex(String cellRef) {
+    var col = 0;
+    for (final code in cellRef.codeUnits) {
+      if (code >= 65 && code <= 90) {
+        col = col * 26 + (code - 64);
+      } else if (code >= 97 && code <= 122) {
+        col = col * 26 + (code - 96);
+      } else {
+        break;
+      }
+    }
+    return math.max(0, col - 1);
+  }
+
+  /// Extracts readable text from all sheets of an XLSX/XLSM file.
+  static String extractXlsxText(Uint8List bytes) {
+    final sheets = extractXlsxSheets(bytes);
+    final buf = StringBuffer();
+    for (final sheet in sheets) {
+      buf.writeln('=== ${sheet.name} ===');
+      for (final row in sheet.rows) {
+        buf.writeln(row.join(' | '));
+      }
+      buf.writeln();
+    }
+    return buf.toString();
+  }
+
+  Future<PreparedPdfResult> _xlsxToPdfResult(
+    List<ExcelSheetData> sheets, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
+    final combinedText = sheets
+        .map((s) => '${s.name}\n${s.rows.map((r) => r.join(' ')).join('\n')}')
+        .join('\n');
+    if (containsBengali(combinedText)) {
+      if (enableShapedFallback) {
+        final formatted = sheets
+            .map((s) =>
+                '${s.name}\n${s.rows.map((r) => r.join('   |   ')).join('\n')}')
+            .join('\n\n');
+        return renderShapedTextAsPdf(formatted, options: options);
+      }
+      throw const FormatException(
+        'Bengali text detected inside Excel: In-app vector PDF generation does not support complex Indic font shaping. '
+        'Export the spreadsheet as PDF from Microsoft Excel or Google Sheets first, OR print via Windows Print Connector.',
+      );
+    }
+
+    String safe(String raw) =>
+        regularFont != null ? raw : sanitizeTypography(raw);
+
+    final pdf = pw.Document(compress: true);
+    final pageFormat =
+        options.paperSize.pdfPageFormat(landscape: options.landscape);
+    final margin = options.scaleMode == PrintScaleMode.actual
+        ? const pw.EdgeInsets.all(14)
+        : const pw.EdgeInsets.all(28);
+
+    final textStyle = regularFont != null
+        ? pw.TextStyle(font: regularFont, fontSize: 8.5)
+        : const pw.TextStyle(fontSize: 8.5);
+    final headerStyle = boldFont != null
+        ? pw.TextStyle(font: boldFont, fontSize: 9, fontWeight: pw.FontWeight.bold)
+        : pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
+
+    try {
+      for (final sheet in sheets) {
+        final colCount = sheet.rows.isNotEmpty ? sheet.rows.first.length : 1;
+        // Split very wide sheets cleanly into readable table chunks (up to 12 columns per slice)
+        const maxColsPerTable = 12;
+        for (var startCol = 0; startCol < colCount; startCol += maxColsPerTable) {
+          final endCol = math.min(colCount, startCol + maxColsPerTable);
+          final slicedRows = [
+            for (final r in sheet.rows)
+              [for (var c = startCol; c < endCol; c++) safe(r[c])],
+          ];
+
+          pdf.addPage(pw.MultiPage(
+            pageFormat: pageFormat,
+            margin: margin,
+            build: (context) => [
+              pw.Text(
+                safe(startCol == 0
+                    ? sheet.name
+                    : '${sheet.name} (Cols ${startCol + 1}-$endCol)'),
+                style: boldFont != null
+                    ? pw.TextStyle(
+                        font: boldFont,
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
+                      )
+                    : pw.TextStyle(
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+              ),
+              pw.SizedBox(height: 8),
+              pw.TableHelper.fromTextArray(
+                data: slicedRows,
+                cellStyle: textStyle,
+                headerStyle: headerStyle,
+                headerDecoration: const pw.BoxDecoration(
+                  color: PdfColor.fromInt(0xFFF1F5F9),
+                ),
+                border: pw.TableBorder.all(
+                  color: const PdfColor.fromInt(0xFFCBD5E1),
+                  width: 0.5,
+                ),
+                cellPadding: const pw.EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 4,
+                ),
+                headerAlignment: pw.Alignment.centerLeft,
+                cellAlignment: pw.Alignment.centerLeft,
+              ),
+            ],
+          ));
+        }
+      }
+
+      final fullBytes = await pdf.save();
+      final allPages = pdf.document.pdfPageList.pages;
+      if (options.isAllPages) {
+        return PreparedPdfResult(
+          bytes: fullBytes,
+          pageCount: allPages.length,
+          pageRangeAppliedInPdf: true,
+          layoutAppliedInPdf: true,
+        );
+      }
+
+      final selectedIndices =
+          PrintJobOptions.resolveZeroBasedPages(options, allPages.length);
+      final keptPages = [for (final idx in selectedIndices) allPages[idx]];
+      allPages
+        ..clear()
+        ..addAll(keptPages);
+      final slicedBytes = await pdf.document.save();
+
+      return PreparedPdfResult(
+        bytes: slicedBytes,
+        pageCount: keptPages.length,
+        pageRangeAppliedInPdf: true,
+        layoutAppliedInPdf: true,
+      );
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      throw FormatException(
+        'Cannot render this Excel workbook to PDF ($e). '
+        'Export the spreadsheet as PDF before printing.',
+      );
+    }
+  }
+
+  /// Extracts readable text structure from an HTML page or saved webpage.
+  static String extractHtmlText(String html) {
+    if (html.trim().isEmpty) {
+      throw const FormatException('HTML document is empty.');
+    }
+
+    String? title;
+    final titleMatch = RegExp(
+      r'<title[^>]*>(.*?)</title>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(html);
+    if (titleMatch != null) {
+      final candidate = _decodeHtmlEntities(titleMatch.group(1) ?? '').trim();
+      if (candidate.isNotEmpty) title = candidate;
+    }
+
+    var body = html;
+    final bodyMatch = RegExp(
+      r'<body[^>]*>(.*?)</body>',
+      caseSensitive: false,
+      dotAll: true,
+    ).firstMatch(html);
+    if (bodyMatch != null) {
+      body = bodyMatch.group(1) ?? html;
+    }
+
+    body = body
+        .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), ' ')
+        .replaceAll(
+          RegExp(r'<(script|style|noscript|svg|template)[^>]*>.*?</\1>',
+              caseSensitive: false, dotAll: true),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(r'<br\s*/?>', caseSensitive: false),
+          '\n',
+        )
+        .replaceAll(
+          RegExp(r'<(td|th)[^>]*>', caseSensitive: false),
+          ' ',
+        )
+        .replaceAll(
+          RegExp(r'</(td|th)>', caseSensitive: false),
+          ' | ',
+        )
+        .replaceAll(
+          RegExp(r'<li[^>]*>', caseSensitive: false),
+          '\n* ',
+        )
+        .replaceAll(
+          RegExp(r'</(p|div|h[1-6]|li|tr|section|article|header|footer|blockquote|pre)>',
+              caseSensitive: false),
+          '\n',
+        )
+        .replaceAll(
+          RegExp(r'<hr\s*/?>', caseSensitive: false),
+          '\n---\n',
+        )
+        .replaceAll(RegExp(r'<[^>]+>'), ' ');
+
+    body = _decodeHtmlEntities(body);
+    final lines = body
+        .split('\n')
+        .map((line) => line.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
+        .where((line) => line.isNotEmpty && line != '|')
+        .toList();
+
+    final buf = StringBuffer();
+    if (title != null && title.isNotEmpty) {
+      buf.writeln(title);
+      buf.writeln('=' * math.min(title.length, 48));
+      buf.writeln();
+    }
+    for (final line in lines) {
+      buf.writeln(line.endsWith(' |') ? line.substring(0, line.length - 2).trim() : line);
+    }
+
+    final text = buf.toString().trim();
+    if (text.isEmpty) {
+      throw const FormatException('No printable text found inside this HTML page.');
+    }
+    return text;
+  }
+
+  static String _decodeHtmlEntities(String input) {
+    return input
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
+          final code = int.tryParse(m.group(1)!);
+          return code != null && code > 0 ? String.fromCharCode(code) : '';
+        })
+        .replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
+          final code = int.tryParse(m.group(1)!, radix: 16);
+          return code != null && code > 0 ? String.fromCharCode(code) : '';
+        });
+  }
+
+  /// Extracts headers and readable body from a standard RFC 5322 `.eml` email file.
+  static String extractEmlText(Uint8List bytes) {
+    final raw = utf8.decode(bytes, allowMalformed: true).replaceAll('\r\n', '\n');
+    final headerEnd = raw.indexOf('\n\n');
+    final headerRaw = headerEnd >= 0 ? raw.substring(0, headerEnd) : '';
+    final bodyRaw = headerEnd >= 0 ? raw.substring(headerEnd + 2) : raw;
+
+    final headers = _parseEmailHeaders(headerRaw);
+    final subject = headers['subject'] ?? '';
+    final from = headers['from'] ?? '';
+    final to = headers['to'] ?? '';
+    final date = headers['date'] ?? '';
+
+    final buf = StringBuffer();
+    if (subject.isNotEmpty) buf.writeln('Subject: $subject');
+    if (from.isNotEmpty) buf.writeln('From: $from');
+    if (to.isNotEmpty) buf.writeln('To: $to');
+    if (date.isNotEmpty) buf.writeln('Date: $date');
+    if (buf.isNotEmpty) {
+      buf.writeln('-' * 40);
+      buf.writeln();
+    }
+
+    final bodyText = _extractMimeBody(headers, bodyRaw);
+    buf.writeln(bodyText.trim());
+
+    final out = buf.toString().trim();
+    if (out.isEmpty) {
+      throw const FormatException('No printable message text found in this email file.');
+    }
+    return out;
+  }
+
+  static Map<String, String> _parseEmailHeaders(String raw) {
+    final unfolded = raw.replaceAll(RegExp(r'\n[ \t]+'), ' ');
+    final map = <String, String>{};
+    for (final line in unfolded.split('\n')) {
+      final colon = line.indexOf(':');
+      if (colon <= 0) continue;
+      final key = line.substring(0, colon).trim().toLowerCase();
+      final value = line.substring(colon + 1).trim();
+      map[key] = value;
+    }
+    return map;
+  }
+
+  static String _extractMimeBody(Map<String, String> headers, String rawBody) {
+    final contentType = (headers['content-type'] ?? 'text/plain').toLowerCase();
+    final encoding = (headers['content-transfer-encoding'] ?? '').toLowerCase();
+
+    final boundaryMatch = RegExp(
+      r'boundary\s*=\s*"?([^";\s]+)"?',
+      caseSensitive: false,
+    ).firstMatch(headers['content-type'] ?? '');
+
+    if (boundaryMatch != null) {
+      final boundary = boundaryMatch.group(1)!;
+      final parts = rawBody.split('--$boundary');
+      String? plainText;
+      String? htmlFallback;
+      for (final part in parts) {
+        final trimmed = part.trimLeft();
+        if (trimmed.isEmpty || trimmed.startsWith('--')) continue;
+        final sep = trimmed.indexOf('\n\n');
+        if (sep < 0) continue;
+        final pHeaders = _parseEmailHeaders(trimmed.substring(0, sep));
+        final pBody = trimmed.substring(sep + 2);
+        final pType = (pHeaders['content-type'] ?? 'text/plain').toLowerCase();
+        if (pType.contains('multipart/')) {
+          final nested = _extractMimeBody(pHeaders, pBody);
+          if (nested.trim().isNotEmpty) return nested;
+        } else if (pType.contains('text/plain') && plainText == null) {
+          plainText = _decodeTransferEncoding(
+            pBody,
+            pHeaders['content-transfer-encoding'] ?? '',
+          );
+        } else if (pType.contains('text/html') && htmlFallback == null) {
+          final decodedHtml = _decodeTransferEncoding(
+            pBody,
+            pHeaders['content-transfer-encoding'] ?? '',
+          );
+          try {
+            htmlFallback = extractHtmlText(decodedHtml);
+          } catch (_) {}
+        }
+      }
+      if (plainText != null && plainText.trim().isNotEmpty) return plainText;
+      if (htmlFallback != null && htmlFallback.trim().isNotEmpty) return htmlFallback;
+    }
+
+    final decoded = _decodeTransferEncoding(rawBody, encoding);
+    if (contentType.contains('text/html')) {
+      try {
+        return extractHtmlText(decoded);
+      } catch (_) {}
+    }
+    return decoded;
+  }
+
+  static String _decodeTransferEncoding(String raw, String encoding) {
+    final enc = encoding.trim().toLowerCase();
+    if (enc == 'base64') {
+      try {
+        final compact = raw.replaceAll(RegExp(r'\s+'), '');
+        return utf8.decode(base64Decode(compact), allowMalformed: true);
+      } catch (_) {
+        return raw;
+      }
+    }
+    if (enc == 'quoted-printable') {
+      final joined = raw.replaceAll(RegExp(r'=\n'), '');
+      final out = <int>[];
+      var i = 0;
+      while (i < joined.length) {
+        if (joined[i] == '=' && i + 2 < joined.length) {
+          final hex = joined.substring(i + 1, i + 3);
+          final byteVal = int.tryParse(hex, radix: 16);
+          if (byteVal != null) {
+            out.add(byteVal);
+            i += 3;
+            continue;
+          }
+        }
+        out.addAll(utf8.encode(joined[i]));
+        i++;
+      }
+      return utf8.decode(out, allowMalformed: true);
+    }
+    return raw;
+  }
+
+  /// Fetches a public HTTP/HTTPS webpage shared from Chrome and extracts readable text.
+  static Future<SelectedDocument> fetchWebPageAsDocument(
+    String rawUrl, {
+    String? title,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null ||
+        !uri.hasScheme ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      throw const FormatException('Only http:// and https:// web pages are supported.');
+    }
+
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client.getUrl(uri).timeout(timeout);
+      req.followRedirects = true;
+      req.maxRedirects = 4;
+      req.headers.set(
+        HttpHeaders.acceptHeader,
+        'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+      );
+      final resp = await req.close().timeout(timeout);
+      if (resp.statusCode >= 400) {
+        throw FormatException(
+          'Page returned HTTP ${resp.statusCode}. Use Chrome Menu → Share → Print for protected pages.',
+        );
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in resp.timeout(timeout)) {
+        if (builder.length + chunk.length > 2 * 1024 * 1024) {
+          throw const FormatException('Web page exceeds 2 MB limit.');
+        }
+        builder.add(chunk);
+      }
+      final rawHtml = utf8.decode(builder.takeBytes(), allowMalformed: true);
+      final contentType = resp.headers.contentType?.mimeType.toLowerCase() ?? '';
+      final readable = contentType.contains('text/plain')
+          ? rawHtml.trim()
+          : extractHtmlText(rawHtml);
+
+      final headerPrefix = StringBuffer();
+      if (title != null && title.trim().isNotEmpty && !readable.startsWith(title.trim())) {
+        headerPrefix.writeln(title.trim());
+      }
+      headerPrefix.writeln(uri.toString());
+      headerPrefix.writeln('-' * 40);
+      headerPrefix.writeln();
+      headerPrefix.writeln(readable);
+
+      final safeTitle = (title != null && title.trim().isNotEmpty)
+          ? title.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+          : (uri.host.isNotEmpty ? uri.host : 'Web_Page');
+      final fileName = safeTitle.toLowerCase().endsWith('.txt')
+          ? safeTitle
+          : '$safeTitle.txt';
+      return SelectedDocument(
+        name: fileName,
+        bytes: Uint8List.fromList(utf8.encode(headerPrefix.toString())),
+      );
+    } on TimeoutException {
+      throw const FormatException(
+        'Timed out fetching web page. Use Chrome Menu → Share → Print for instant PDF printing.',
+      );
+    } finally {
+      client.close(force: true);
+    }
   }
 }

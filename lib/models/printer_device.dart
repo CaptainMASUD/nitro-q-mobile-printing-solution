@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'printer_health.dart';
 
 enum PrinterType {
   ipp,
@@ -32,6 +33,9 @@ class PrinterDevice {
     this.connectorCertificateSha256 = '',
     this.hostId,
     this.authToken,
+    this.groupName = '',
+    this.serviceIdentity,
+    this.capabilities,
   });
 
   final String id;
@@ -52,6 +56,9 @@ class PrinterDevice {
   final String connectorCertificateSha256;
   final String? hostId;
   final String? authToken;
+  final String groupName;
+  final String? serviceIdentity;
+  final PrinterCapabilities? capabilities;
 
   bool get isIpp => type == PrinterType.ipp;
   bool get isSmb => type == PrinterType.smb;
@@ -100,6 +107,9 @@ class PrinterDevice {
     String? connectorCertificateSha256,
     String? hostId,
     String? authToken,
+    String? groupName,
+    String? serviceIdentity,
+    PrinterCapabilities? capabilities,
     bool clearHostId = false,
   }) =>
       PrinterDevice(
@@ -122,6 +132,9 @@ class PrinterDevice {
             connectorCertificateSha256 ?? this.connectorCertificateSha256,
         hostId: clearHostId ? null : (hostId ?? this.hostId),
         authToken: authToken ?? this.authToken,
+        groupName: groupName ?? this.groupName,
+        serviceIdentity: serviceIdentity ?? this.serviceIdentity,
+        capabilities: capabilities ?? this.capabilities,
       );
 
   Map<String, dynamic> toJson() => {
@@ -142,6 +155,9 @@ class PrinterDevice {
         'connectorSecure': connectorSecure,
         'connectorCertificateSha256': connectorCertificateSha256,
         'hostId': hostId,
+        if (groupName.isNotEmpty) 'groupName': groupName,
+        if (serviceIdentity != null) 'serviceIdentity': serviceIdentity,
+        if (capabilities != null) 'capabilities': capabilities!.toJson(),
       };
 
   factory PrinterDevice.fromJson(Map<String, dynamic> value) {
@@ -178,6 +194,13 @@ class PrinterDevice {
       connectorCertificateSha256:
           value['connectorCertificateSha256'] as String? ?? '',
       hostId: value['hostId'] as String?,
+      groupName: value['groupName'] as String? ?? '',
+      serviceIdentity: value['serviceIdentity'] as String?,
+      capabilities: value['capabilities'] is Map<String, dynamic>
+          ? PrinterCapabilities.fromJson(
+              value['capabilities'] as Map<String, dynamic>,
+            )
+          : null,
       // Legacy values are intentionally not restored from ordinary storage.
       authToken: null,
     );

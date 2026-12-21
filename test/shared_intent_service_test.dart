@@ -28,6 +28,37 @@ void main() {
       expect(parsed[1].error, 'File exceeds limit');
     });
 
+    test('parsePayloads preserves Android PrintService attributes and Chrome URL metadata', () {
+      final parsed = SharedIntentService.parsePayloads([
+        {
+          'name': 'Gmail_Thread.pdf',
+          'path': '/tmp/gmail.pdf',
+          'mimeType': 'application/pdf',
+          'isSystemPrint': true,
+          'targetPrinterId': 'hp_123',
+          'copies': 3,
+          'paperSize': 'letter',
+          'landscape': true,
+        },
+        {
+          'name': 'Article.txt',
+          'path': '/tmp/article.txt',
+          'mimeType': 'text/plain',
+          'subject': 'Receipt Summary',
+          'sourceUrl': 'https://example.com/receipt',
+        },
+      ]);
+
+      expect(parsed, hasLength(2));
+      expect(parsed[0].isSystemPrint, isTrue);
+      expect(parsed[0].targetPrinterId, 'hp_123');
+      expect(parsed[0].copies, 3);
+      expect(parsed[0].paperSize, 'letter');
+      expect(parsed[0].landscape, isTrue);
+      expect(parsed[1].subject, 'Receipt Summary');
+      expect(parsed[1].sourceUrl, 'https://example.com/receipt');
+    });
+
     test('resolveDocumentName infers missing extension from MIME type', () {
       const payload = SharedFilePayload(
         name: 'WhatsApp Document 2026',
@@ -35,6 +66,20 @@ void main() {
         mimeType: 'application/pdf',
       );
       expect(SharedIntentService.resolveDocumentName(payload), 'WhatsApp Document 2026.pdf');
+
+      const htmlPayload = SharedFilePayload(
+        name: 'SavedPage',
+        path: '/tmp/page',
+        mimeType: 'text/html',
+      );
+      expect(SharedIntentService.resolveDocumentName(htmlPayload), 'SavedPage.html');
+
+      const emlPayload = SharedFilePayload(
+        name: 'OrderEmail',
+        path: '/tmp/msg',
+        mimeType: 'message/rfc822',
+      );
+      expect(SharedIntentService.resolveDocumentName(emlPayload), 'OrderEmail.eml');
     });
 
     test('loadDocuments reads temp file, returns SelectedDocument, and deletes staging file',
@@ -154,5 +199,65 @@ void main() {
     expect(await tester.runAsync(sharedFile.exists), isFalse);
     expect(find.text('Contract_Scan.pdf'), findsWidgets);
     expect(find.text('Print Document'), findsOneWidget);
+  });
+
+  testWidgets('PrintShell pre-populates PrintOptionsSheet from Android PrintService attributes',
+      (tester) async {
+    final sharedFile = File(
+      '${Directory.systemTemp.path}/up_Gmail_${DateTime.now().microsecondsSinceEpoch}.pdf',
+    );
+    await tester.runAsync(() async {
+      await sharedFile.writeAsBytes(utf8.encode('%PDF-1.4 gmail print'));
+    });
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        if (await sharedFile.exists()) await sharedFile.delete();
+      });
+    });
+
+    const shareChannel = MethodChannel('universal_print/share');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      shareChannel,
+      (call) async {
+        if (call.method == 'getInitialSharedFiles') {
+          return [
+            {
+              'name': 'Gmail_Email.pdf',
+              'path': sharedFile.path,
+              'mimeType': 'application/pdf',
+              'isSystemPrint': true,
+              'copies': 4,
+              'paperSize': 'letter',
+              'landscape': true,
+            }
+          ];
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(shareChannel, null);
+    });
+
+    final controller = AppController(AppStorage(inMemory: true));
+    await controller.initialize();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PrintShell(controller: controller),
+      ),
+    );
+    for (var i = 0; i < 25; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+      if (await tester.runAsync(sharedFile.exists) == false) break;
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gmail_Email.pdf'), findsWidgets);
+    expect(find.text('4'), findsOneWidget);
+    expect(find.text('Letter'), findsOneWidget);
+    expect(find.text('Landscape'), findsOneWidget);
   });
 }

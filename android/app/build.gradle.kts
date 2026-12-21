@@ -1,3 +1,6 @@
+import java.util.Properties
+import org.gradle.api.GradleException
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -22,11 +25,71 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        val keyPropsFile = rootProject.file("key.properties")
+        val keyProps = Properties()
+        if (keyPropsFile.exists()) {
+            keyPropsFile.inputStream().use { keyProps.load(it) }
+        }
+
+        val storePath = System.getenv("NITROQ_KEYSTORE_PATH")
+            ?: keyProps.getProperty("storeFile")
+        val storePasswordVal = System.getenv("NITROQ_KEYSTORE_PASSWORD")
+            ?: keyProps.getProperty("storePassword")
+        val keyAliasVal = System.getenv("NITROQ_KEY_ALIAS")
+            ?: keyProps.getProperty("keyAlias")
+        val keyPasswordVal = System.getenv("NITROQ_KEY_PASSWORD")
+            ?: keyProps.getProperty("keyPassword")
+
+        if (!storePath.isNullOrBlank() &&
+            !storePasswordVal.isNullOrBlank() &&
+            !keyAliasVal.isNullOrBlank() &&
+            !keyPasswordVal.isNullOrBlank()
+        ) {
+            create("release") {
+                val resolvedStore = file(storePath)
+                storeFile = if (resolvedStore.exists()) {
+                    resolvedStore
+                } else {
+                    rootProject.file(storePath)
+                }
+                storePassword = storePasswordVal
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Development-only signing so the first release APK can be installed.
-            // Replace with your own signingConfig before publishing publicly.
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseSigning = signingConfigs.findByName("release")
+            val isBundleTask = gradle.startParameter.taskNames.any {
+                it.contains("bundleRelease", ignoreCase = true)
+            }
+            val requireReleaseSigning = isBundleTask ||
+                System.getenv("NITROQ_REQUIRE_RELEASE_SIGNING")
+                    ?.equals("true", ignoreCase = true) == true
+
+            if (releaseSigning != null) {
+                if (releaseSigning.storeFile?.exists() != true) {
+                    throw GradleException(
+                        "Configured Android release keystore not found at: ${releaseSigning.storeFile?.path}"
+                    )
+                }
+                signingConfig = releaseSigning
+            } else if (requireReleaseSigning) {
+                throw GradleException(
+                    "Production release signing is required for AAB / hardened builds. " +
+                        "Configure android/key.properties (see android/key.properties.example) " +
+                        "or NITROQ_KEYSTORE_* environment variables."
+                )
+            } else {
+                logger.warn(
+                    "NitroQ WARNING: android/key.properties or NITROQ_KEYSTORE_* not found. " +
+                        "Falling back to debug signing for local APK testing ONLY."
+                )
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }

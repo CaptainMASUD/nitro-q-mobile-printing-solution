@@ -36,13 +36,18 @@ class SectionHeader extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10, left: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(child: label),
-          const SizedBox(width: 8),
-          trailing!,
-        ],
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            label,
+            trailing!,
+          ],
+        ),
       ),
     );
   }

@@ -1,23 +1,90 @@
 param(
-    [string]$Configuration = "Release"
+    [string]$Configuration = "Release",
+    [string]$SignPfxPath = $env:NITROQ_SIGN_PFX_PATH,
+    [string]$SignPfxPassword = $env:NITROQ_SIGN_PFX_PASSWORD,
+    [string]$SignCertThumbprint = $env:NITROQ_SIGN_CERT_THUMBPRINT,
+    [string]$TimestampUrl = $(if ($env:NITROQ_TIMESTAMP_URL) { $env:NITROQ_TIMESTAMP_URL } else { "http://timestamp.digicert.com" })
 )
 
 $ErrorActionPreference = "Stop"
 
+function Find-SignTool {
+    $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+
+    $kitsRoot = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+    if (Test-Path $kitsRoot) {
+        $found = Get-ChildItem -Path $kitsRoot -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "\\x64\\signtool\.exe$" } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    return $null
+}
+
+function Invoke-CodeSignFile {
+    param(
+        [string]$SignToolPath,
+        [string]$TargetPath
+    )
+    if (-not (Test-Path $TargetPath)) {
+        throw "Cannot sign missing artifact: $TargetPath"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SignPfxPath)) {
+        if (-not (Test-Path $SignPfxPath)) {
+            throw "Signing PFX certificate not found: $SignPfxPath"
+        }
+        if ([string]::IsNullOrWhiteSpace($SignPfxPassword)) {
+            & $SignToolPath sign /fd SHA256 /f $SignPfxPath /tr $TimestampUrl /td SHA256 $TargetPath
+        } else {
+            & $SignToolPath sign /fd SHA256 /f $SignPfxPath /p $SignPfxPassword /tr $TimestampUrl /td SHA256 $TargetPath
+        }
+    } elseif (-not [string]::IsNullOrWhiteSpace($SignCertThumbprint)) {
+        & $SignToolPath sign /fd SHA256 /sha1 $SignCertThumbprint /tr $TimestampUrl /td SHA256 $TargetPath
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "signtool.exe failed for $TargetPath (exit code $LASTEXITCODE)."
+    }
+}
+
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $agentDir = Split-Path -Parent $scriptDir
+$repoRoot = Split-Path -Parent $agentDir
 $stagingDir = Join-Path $scriptDir "staging"
 $outputDir = Join-Path $scriptDir "output"
+$hostWebUiDir = Join-Path $agentDir "src\UniversalPrint.Host\webui"
 
 $dotnet = "C:\Users\MASUD\AppData\Local\Microsoft\dotnet\dotnet.exe"
 if (-not (Test-Path $dotnet)) { $dotnet = "dotnet" }
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " UNIVERSAL PRINT - BUNDLE & INSTALLER BUILDER" -ForegroundColor Cyan
+Write-Host " NITROQ - BUNDLE & INSTALLER BUILDER" -ForegroundColor Cyan
 Write-Host " Configuration: $Configuration" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
-# 1. Clean Staging
+# 1. Build Offline Flutter Web UI for WebView2 Host
+Write-Host "`n[1/4] Building NitroQ Flutter Desktop UI (Offline Bundle)..." -ForegroundColor Yellow
+Push-Location $repoRoot
+try {
+    & flutter build web -t lib\main_desktop.dart --release --no-web-resources-cdn
+    if ($LASTEXITCODE -ne 0) { throw "Flutter web desktop UI build failed." }
+} finally {
+    Pop-Location
+}
+
+$flutterWebBuild = Join-Path $repoRoot "build\web"
+if (-not (Test-Path (Join-Path $flutterWebBuild "index.html"))) {
+    throw "Flutter build\web\index.html not found."
+}
+
+if (Test-Path $hostWebUiDir) {
+    Remove-Item $hostWebUiDir -Recurse -Force | Out-Null
+}
+New-Item -ItemType Directory -Path $hostWebUiDir -Force | Out-Null
+Copy-Item "$flutterWebBuild\*" $hostWebUiDir -Recurse -Force
+
+# 2. Clean Staging
 if (Test-Path $stagingDir) {
     Remove-Item $stagingDir -Recurse -Force | Out-Null
 }
@@ -25,20 +92,42 @@ New-Item -ItemType Directory -Path (Join-Path $stagingDir "host") -Force | Out-N
 New-Item -ItemType Directory -Path (Join-Path $stagingDir "agent") -Force | Out-Null
 New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 
-# 2. Publish Desktop Host (WPF)
-Write-Host "`n[1/3] Publishing UniversalPrint.Host (WPF Desktop)..." -ForegroundColor Yellow
+# 3. Publish Desktop Host (C# + WebView2 + Flutter UI - Self-Contained Win-x64)
+Write-Host "`n[2/4] Publishing UniversalPrint.Host (C# + Flutter UI, self-contained win-x64)..." -ForegroundColor Yellow
 $hostProj = Join-Path $agentDir "src\UniversalPrint.Host\UniversalPrint.Host.csproj"
-& $dotnet publish $hostProj -c $Configuration -o (Join-Path $stagingDir "host")
+& $dotnet publish $hostProj -c $Configuration -r win-x64 --self-contained true -o (Join-Path $stagingDir "host")
 if ($LASTEXITCODE -ne 0) { throw "Host publish failed." }
 
-# 3. Publish Windows Agent (Service)
-Write-Host "`n[2/3] Publishing UniversalPrint.Agent (Service)..." -ForegroundColor Yellow
+# Ensure offline webui is staged cleanly alongside UniversalPrintHost.exe
+$stagedWebUi = Join-Path $stagingDir "host\webui"
+if (-not (Test-Path (Join-Path $stagedWebUi "index.html"))) {
+    New-Item -ItemType Directory -Path $stagedWebUi -Force | Out-Null
+    Copy-Item "$flutterWebBuild\*" $stagedWebUi -Recurse -Force
+}
+
+# 4. Publish Windows Agent (Service - Self-Contained Win-x64)
+Write-Host "`n[3/4] Publishing UniversalPrint.Agent (Service, self-contained win-x64)..." -ForegroundColor Yellow
 $agentProj = Join-Path $agentDir "src\UniversalPrint.Agent\UniversalPrint.Agent.csproj"
-& $dotnet publish $agentProj -c $Configuration -o (Join-Path $stagingDir "agent")
+& $dotnet publish $agentProj -c $Configuration -r win-x64 --self-contained true -o (Join-Path $stagingDir "agent")
 if ($LASTEXITCODE -ne 0) { throw "Agent publish failed." }
 
-# 4. Check for Inno Setup Compiler (ISCC.exe)
-Write-Host "`n[3/3] Checking for Inno Setup compiler (ISCC.exe)..." -ForegroundColor Yellow
+# 4b. Optional Authenticode code signing for staged executables
+$hasSigningConfig = (-not [string]::IsNullOrWhiteSpace($SignPfxPath)) -or (-not [string]::IsNullOrWhiteSpace($SignCertThumbprint))
+$signToolExe = $null
+if ($hasSigningConfig) {
+    $signToolExe = Find-SignTool
+    if (-not $signToolExe) {
+        throw "Code signing requested via PFX/Thumbprint, but signtool.exe was not found in Windows SDK or PATH."
+    }
+    Write-Host "`n[3b/4] Signing Host & Agent executables with $signToolExe..." -ForegroundColor Yellow
+    Invoke-CodeSignFile -SignToolPath $signToolExe -TargetPath (Join-Path $stagingDir "host\UniversalPrintHost.exe")
+    Invoke-CodeSignFile -SignToolPath $signToolExe -TargetPath (Join-Path $stagingDir "agent\UniversalPrintAgent.exe")
+} else {
+    Write-Host "`n[3b/4] No Windows Authenticode signing certificate configured (set NITROQ_SIGN_PFX_PATH or NITROQ_SIGN_CERT_THUMBPRINT for signed release binaries)." -ForegroundColor DarkYellow
+}
+
+# 5. Check for Inno Setup Compiler (ISCC.exe)
+Write-Host "`n[4/4] Checking for Inno Setup compiler (ISCC.exe)..." -ForegroundColor Yellow
 $iscc = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
@@ -49,10 +138,23 @@ $iscc = @(
 if ($iscc) {
     Write-Host "Found Inno Setup at: $iscc" -ForegroundColor Green
     $issFile = Join-Path $scriptDir "UniversalPrintSetup.iss"
-    & $iscc $issFile
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "Successfully generated UniversalPrintSetup.exe in: $outputDir" -ForegroundColor Green
+    if ($hasSigningConfig -and $signToolExe) {
+        if (-not [string]::IsNullOrWhiteSpace($SignPfxPath)) {
+            $signCmd = if ([string]::IsNullOrWhiteSpace($SignPfxPassword)) {
+                "`"$signToolExe`" sign /fd SHA256 /f `"$SignPfxPath`" /tr $TimestampUrl /td SHA256 `$f"
+            } else {
+                "`"$signToolExe`" sign /fd SHA256 /f `"$SignPfxPath`" /p `"$SignPfxPassword`" /tr $TimestampUrl /td SHA256 `$f"
+            }
+        } else {
+            $signCmd = "`"$signToolExe`" sign /fd SHA256 /sha1 `"$SignCertThumbprint`" /tr $TimestampUrl /td SHA256 `$f"
+        }
+        $signArg = "/S" + '"' + "nitroq=$signCmd" + '"'
+        & $iscc "/DNITROQ_SIGNTOOL=1" $signArg $issFile
+    } else {
+        & $iscc $issFile
     }
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+    Write-Host "Successfully generated NitroQSetup.exe in: $outputDir" -ForegroundColor Green
 } else {
     Write-Host "Inno Setup compiler not found in standard paths." -ForegroundColor Yellow
     Write-Host "Staged files ready for distribution or portable execution in: $stagingDir" -ForegroundColor Gray

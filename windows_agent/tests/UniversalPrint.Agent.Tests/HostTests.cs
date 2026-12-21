@@ -162,4 +162,47 @@ public class HostTests : IDisposable
         Assert.Equal(req.Id, respDeserialized.Id);
         Assert.Contains("87654321", respDeserialized.DataJson);
     }
+
+    [Fact]
+    public void NetworkInfoService_ReturnsAdaptersWithAtLeastOneEntry()
+    {
+        var service = new NetworkInfoService();
+        var adapters = service.GetAdapters();
+
+        Assert.NotNull(adapters);
+        Assert.NotEmpty(adapters);
+        Assert.All(adapters, a =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(a.IpAddress));
+            Assert.False(string.IsNullOrWhiteSpace(a.AdapterType));
+        });
+    }
+
+    [Fact]
+    public async Task HostWebBridge_HandlesSettingsAndSnapshotRequests()
+    {
+        var settingsService = new SettingsService();
+        var bridge = new HostWebBridge(
+            new WindowsServiceManager(),
+            new AgentClient(),
+            new WindowsPrinterManager(),
+            new WindowsSmbShareManager(),
+            new NetworkInfoService(),
+            new PairingManager(new AgentClient(), new NetworkInfoService()),
+            new PrintHistoryService(new AgentClient()),
+            settingsService,
+            new TrayIconService(new WindowsServiceManager()));
+
+        var resJson = await bridge.HandleMessageAsync("{\"id\":\"t1\",\"action\":\"get_settings\"}");
+        Assert.Contains("\"success\":true", resJson);
+        Assert.Contains("9123", resJson);
+
+        var unknownJson = await bridge.HandleMessageAsync("{\"id\":\"t2\",\"action\":\"non_existent_action\"}");
+        Assert.Contains("\"success\":false", unknownJson);
+        Assert.Contains("Unknown action", unknownJson);
+
+        var logsJson = await bridge.HandleMessageAsync("{\"id\":\"t3\",\"action\":\"get_logs\"}");
+        Assert.Contains("\"success\":true", logsJson);
+        Assert.Contains("\"lines\"", logsJson);
+    }
 }

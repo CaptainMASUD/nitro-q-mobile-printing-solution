@@ -12,6 +12,12 @@ coverage/
 android/.gradle/
 android/local.properties
 android/key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.cer
+*.snk
 android/captures/
 android/app/build/
 

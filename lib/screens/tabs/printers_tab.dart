@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../models/print_host.dart';
 import '../../models/printer_device.dart';
+import '../../models/printer_health.dart';
 import '../../services/app_controller.dart';
 import '../../services/document_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_action_menu.dart';
+import '../../widgets/app_glass_popup.dart';
 import '../../widgets/app_loaders.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
@@ -13,8 +15,8 @@ import '../../widgets/feature_card.dart';
 const _brand = AppColors.brand;
 
 /// Printers & Devices tab managing saved Windows/IPP printers, QR pairing,
-/// network scanning, live status badges, and direct print/test actions.
-class PrintersTab extends StatelessWidget {
+/// network scanning, live status badges, supplies, groups, and direct print/test actions.
+class PrintersTab extends StatefulWidget {
   const PrintersTab({
     super.key,
     required this.controller,
@@ -57,11 +59,61 @@ class PrintersTab extends StatelessWidget {
   final void Function(PrinterDevice printer) onSaveDiscoveredIpp;
 
   @override
+  State<PrintersTab> createState() => _PrintersTabState();
+}
+
+class _PrintersTabState extends State<PrintersTab> {
+  String _activeFilter = 'All';
+
+  AppController get controller => widget.controller;
+  SelectedDocument? get selected => widget.selected;
+  bool get discovering => widget.discovering;
+  List<PrintHost> get discoveredHosts => widget.discoveredHosts;
+  List<PrinterDevice> get discoveredPrinters => widget.discoveredPrinters;
+  Future<void> Function() get onRefreshStatuses => widget.onRefreshStatuses;
+  VoidCallback get onScanQr => widget.onScanQr;
+  VoidCallback get onScanNetwork => widget.onScanNetwork;
+  VoidCallback get onOpenPrintHosts => widget.onOpenPrintHosts;
+  VoidCallback get onAddWindowsPrinter => widget.onAddWindowsPrinter;
+  VoidCallback get onAddIppPrinter => widget.onAddIppPrinter;
+  void Function(PrinterDevice p) get onEditPrinter => widget.onEditPrinter;
+  void Function(PrinterDevice p) get onCheckPrinter => widget.onCheckPrinter;
+  void Function(PrinterDevice p) get onPrintTestPage => widget.onPrintTestPage;
+  void Function(PrinterDevice p) get onPrintToDevice => widget.onPrintToDevice;
+  Future<void> Function(PrinterDevice p) get onDeletePrinter => widget.onDeletePrinter;
+  Future<void> Function(PrintHost host) get onPairDiscoveredHost => widget.onPairDiscoveredHost;
+  void Function(PrinterDevice printer) get onSaveDiscoveredIpp => widget.onSaveDiscoveredIpp;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final saved = controller.printers;
+    final saved = controller.sortedPrinters;
+    final groups = controller.printerGroups;
+    final filterOptions = <String>[
+      'All',
+      if (saved.any((p) => p.isFavorite)) 'Favorites',
+      'Ready',
+      if (saved.any((p) =>
+          controller.printerOnlineStatus[p.id] == false ||
+          controller.printerHealth[p.id]?.hasWarning == true))
+        'Issues',
+      ...groups,
+    ];
+    final activeFilter =
+        filterOptions.contains(_activeFilter) ? _activeFilter : 'All';
+    final visiblePrinters = saved.where((p) {
+      final health = controller.printerHealth[p.id];
+      final online = controller.printerOnlineStatus[p.id];
+      return switch (activeFilter) {
+        'All' => true,
+        'Favorites' => p.isFavorite,
+        'Ready' => online != false && health?.hasCriticalFault != true,
+        'Issues' => online == false || health?.hasWarning == true,
+        _ => p.groupName.trim() == activeFilter,
+      };
+    }).toList();
     final unpairedHosts = discoveredHosts
         .where((h) => !controller.hosts.any((savedHost) =>
             (h.certificateSha256.isNotEmpty &&
@@ -306,6 +358,46 @@ class PrintersTab extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           SectionHeader('SAVED PRINTERS (${saved.length})'),
+          if (saved.isNotEmpty) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final label in filterOptions)
+                  () {
+                    final selectedChip = activeFilter == label;
+                    final isIssues = label == 'Issues';
+                    return FilterChip(
+                      selected: selectedChip,
+                      showCheckmark: false,
+                      label: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: selectedChip
+                              ? Colors.white
+                              : (isIssues ? AppColors.warning : null),
+                        ),
+                      ),
+                      selectedColor: isIssues ? AppColors.warning : _brand,
+                      backgroundColor: isDark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : Colors.white,
+                      side: BorderSide(
+                        color: selectedChip
+                            ? Colors.transparent
+                            : colors.outlineVariant.withValues(alpha: 0.45),
+                      ),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _activeFilter = label),
+                    );
+                  }(),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           if (saved.isEmpty)
             HeroEmptyState(
               icon: Icons.print_rounded,
@@ -332,8 +424,33 @@ class PrintersTab extends StatelessWidget {
                   ),
                 ],
               ),
+            )
+          else if (visiblePrinters.isEmpty)
+            AppGlassTile(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+              child: Row(
+                children: [
+                  Icon(Icons.filter_list_off_rounded,
+                      size: 18, color: colors.onSurfaceVariant),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'No printers in "$activeFilter".',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _activeFilter = 'All'),
+                    child: const Text('Show All'),
+                  ),
+                ],
+              ),
             ),
-          for (final p in saved) ...[
+          for (final p in visiblePrinters) ...[
             _buildSavedPrinterCard(context, p, isDark, colors),
             const SizedBox(height: 12),
           ],
@@ -463,6 +580,11 @@ class PrintersTab extends StatelessWidget {
     final linkedHost = p.hostId != null ? controller.getHost(p.hostId!) : null;
     final isOnline = controller.printerOnlineStatus[p.id];
     final statusLabel = controller.printerStatusLabel[p.id];
+    final health = controller.printerHealth[p.id];
+    final caps = health?.capabilities ?? p.capabilities;
+    final backupPrinter = isOnline == false
+        ? controller.getBackupPrinterForOfflineHost(p)
+        : null;
     final sourceLabel = p.isIpp
         ? 'Wi-Fi • ${p.host}'
         : (linkedHost != null
@@ -592,27 +714,74 @@ class PrintersTab extends StatelessWidget {
                                         height: 6,
                                         decoration: BoxDecoration(
                                           color: isOnline
-                                              ? AppColors.success
+                                              ? (health?.hasCriticalFault == true
+                                                  ? AppColors.warning
+                                                  : AppColors.success)
                                               : colors.error,
                                           shape: BoxShape.circle,
                                         ),
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        isOnline
-                                            ? (statusLabel?.isNotEmpty == true
-                                                ? statusLabel!
-                                                : 'Online')
-                                            : 'Offline',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                          color: isOnline
-                                              ? AppColors.success
-                                              : colors.error,
+                                      Flexible(
+                                        child: Text(
+                                          isOnline
+                                              ? (statusLabel?.isNotEmpty == true
+                                                  ? statusLabel!
+                                                  : 'Online')
+                                              : 'Offline',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: isOnline
+                                                ? (health?.hasCriticalFault == true
+                                                    ? AppColors.warning
+                                                    : AppColors.success)
+                                                : colors.error,
+                                          ),
                                         ),
                                       ),
                                     ],
+                                  ),
+                                ),
+                              if (health != null && health.activeJobs > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _brand.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '${health.activeJobs} active',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: _brand,
+                                    ),
+                                  ),
+                                ),
+                              if (p.groupName.trim().isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colors.surfaceContainerHighest
+                                        .withValues(alpha: isDark ? 0.45 : 0.7),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    p.groupName.trim(),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
                               Text(
@@ -627,6 +796,19 @@ class PrintersTab extends StatelessWidget {
                               ),
                             ],
                           ),
+                          if (caps != null && caps.summaryLine.isNotEmpty) ...[
+                            const SizedBox(height: 5),
+                            Text(
+                              caps.summaryLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -634,24 +816,30 @@ class PrintersTab extends StatelessWidget {
                       tooltip: 'Favorite',
                       onPressed: () => controller.toggleFavorite(p),
                       visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       icon: Icon(
                         p.isFavorite
                             ? Icons.star_rounded
                             : Icons.star_outline_rounded,
                         color:
                             p.isFavorite ? AppColors.warning : colors.outline,
-                        size: 22,
+                        size: 20,
                       ),
                     ),
+                    const SizedBox(width: 4),
                     AppActionMenuButton<String>(
+                      compact: true,
                       tooltip: 'More options',
                       menuTitle: p.name,
                       menuSubtitle: p.isIpp
                           ? 'IPP • ${p.host}:${p.port}'
                           : 'Windows • ${p.host}',
-                      menuIcon: p.isIpp
-                          ? Icons.wifi_rounded
-                          : Icons.print_rounded,
+                      menuIcon:
+                          p.isIpp ? Icons.wifi_rounded : Icons.print_rounded,
                       menuAccent: p.isIpp ? _brand : AppColors.windowsBlue,
                       items: buildPrinterMenuItems(isDefault: isDefault),
                       onSelected: (choice) {
@@ -676,6 +864,15 @@ class PrintersTab extends StatelessWidget {
               ),
             ),
           ),
+          if (health != null && health.hasWarning) ...[
+            _buildHealthAlertBanner(health, isDark),
+          ],
+          if (health != null && health.supplies.isNotEmpty) ...[
+            _buildSupplyStrip(health.supplies, isDark, colors),
+          ],
+          if (backupPrinter != null) ...[
+            _buildFailoverHint(backupPrinter, isDark, colors),
+          ],
           Divider(
             height: 1,
             thickness: 1,
@@ -761,6 +958,155 @@ class PrintersTab extends StatelessWidget {
                   ],
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHealthAlertBanner(PrinterLiveHealth health, bool isDark) {
+    final isCrit = health.hasCriticalFault;
+    final accent = isCrit ? AppColors.danger : AppColors.warning;
+    final message =
+        health.primaryAlertMessage ?? health.faultMessages.join(' • ');
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.16 : 0.09),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isCrit ? Icons.error_outline_rounded : Icons.warning_amber_rounded,
+            color: accent,
+            size: 16,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.92)
+                    : (isCrit
+                        ? const Color(0xFF991B1B)
+                        : const Color(0xFF92400E)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSupplyStrip(
+    List<SupplyLevel> supplies,
+    bool isDark,
+    ColorScheme colors,
+  ) {
+    final items = supplies.take(4).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final s in items)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: s.isEmpty
+                      ? AppColors.danger.withValues(alpha: 0.45)
+                      : (s.isLow
+                          ? AppColors.warning.withValues(alpha: 0.45)
+                          : colors.outlineVariant.withValues(alpha: 0.35)),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: _supplyColor(s, colors),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    s.levelPercent != null
+                        ? '${s.name} ${s.levelPercent}%'
+                        : '${s.name}: ${s.stateNote ?? 'Status'}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: s.isEmpty
+                          ? AppColors.danger
+                          : (s.isLow ? AppColors.warning : colors.onSurface),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Color _supplyColor(SupplyLevel s, ColorScheme colors) {
+    final hex = s.colorHex?.replaceFirst('#', '').trim() ?? '';
+    if (hex.length == 6) {
+      final parsed = int.tryParse('FF$hex', radix: 16);
+      if (parsed != null) return Color(parsed);
+    }
+    if (s.isEmpty) return AppColors.danger;
+    if (s.isLow) return AppColors.warning;
+    return colors.primary;
+  }
+
+  Widget _buildFailoverHint(
+    PrinterDevice backup,
+    bool isDark,
+    ColorScheme colors,
+  ) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.windowsBlue.withValues(alpha: isDark ? 0.14 : 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.windowsBlue.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.swap_horiz_rounded,
+            size: 16,
+            color: AppColors.windowsBlue,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Backup online on ${backup.host}: ${backup.name}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: colors.onSurface,
+              ),
             ),
           ),
         ],

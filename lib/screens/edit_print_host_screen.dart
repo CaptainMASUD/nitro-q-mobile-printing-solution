@@ -318,17 +318,17 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                       decoration: const InputDecoration(
                         labelText: 'PC display name',
                         hintText: 'e.g. Office PC',
-                        prefixIcon: Icon(Icons.badge_outlined),
+                        prefixIcon: Icon(Icons.badge_outlined, size: 18),
                       ),
                       validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     TextFormField(
                       controller: _hostCtrl,
                       decoration: const InputDecoration(
                         labelText: 'IP address or hostname',
                         hintText: 'e.g. 192.168.15.12',
-                        prefixIcon: Icon(Icons.lan_outlined),
+                        prefixIcon: Icon(Icons.lan_outlined, size: 18),
                       ),
                       validator: (v) {
                         final input = v?.trim() ?? '';
@@ -341,7 +341,7 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     if (isCompactWidth) ...[
                       TextFormField(
                         controller: _portCtrl,
@@ -349,20 +349,20 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                         decoration: const InputDecoration(
                           labelText: 'Port (Default: 9123)',
                           hintText: '9123',
-                          prefixIcon: Icon(Icons.settings_ethernet_rounded),
+                          prefixIcon: Icon(Icons.settings_ethernet_rounded, size: 18),
                         ),
                         validator: (v) {
                           final p = int.tryParse(v ?? '');
                           return p == null || p < 1 || p > 65535 ? '1–65535' : null;
                         },
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       TextFormField(
                         controller: _siteCtrl,
                         decoration: const InputDecoration(
                           labelText: 'Location label',
                           hintText: 'e.g. Local Office',
-                          prefixIcon: Icon(Icons.location_on_outlined),
+                          prefixIcon: Icon(Icons.location_on_outlined, size: 18),
                         ),
                       ),
                     ] else
@@ -377,7 +377,7 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                               decoration: const InputDecoration(
                                 labelText: 'Port',
                                 hintText: '9123',
-                                prefixIcon: Icon(Icons.settings_ethernet_rounded),
+                                prefixIcon: Icon(Icons.settings_ethernet_rounded, size: 18),
                               ),
                               validator: (v) {
                                 final p = int.tryParse(v ?? '');
@@ -385,7 +385,7 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                               },
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             flex: 3,
                             child: TextFormField(
@@ -393,7 +393,7 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                               decoration: const InputDecoration(
                                 labelText: 'Location label',
                                 hintText: 'e.g. Local Office',
-                                prefixIcon: Icon(Icons.location_on_outlined),
+                                prefixIcon: Icon(Icons.location_on_outlined, size: 18),
                               ),
                             ),
                           ),
@@ -434,13 +434,13 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                                   ? const SizedBox(width: double.infinity)
                                   : Column(
                                       children: [
-                                        const SizedBox(height: 12),
+                                        const SizedBox(height: 10),
                                         TextFormField(
                                           controller: _fingerprintCtrl,
                                           decoration: const InputDecoration(
                                             labelText: 'Certificate SHA-256 fingerprint',
                                             hintText: '64-character fingerprint from PC',
-                                            prefixIcon: Icon(Icons.fingerprint_rounded),
+                                            prefixIcon: Icon(Icons.fingerprint_rounded, size: 18),
                                           ),
                                           validator: (value) {
                                             if (!_secure) return null;
@@ -454,19 +454,20 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                                       ],
                                     ),
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 10),
                             TextFormField(
                               controller: _tokenCtrl,
                               obscureText: _obscureToken,
                               decoration: InputDecoration(
                                 labelText: 'Pairing token',
                                 hintText: 'Filled automatically after QR / PIN pairing',
-                                prefixIcon: const Icon(Icons.vpn_key_outlined),
+                                prefixIcon: const Icon(Icons.vpn_key_outlined, size: 18),
                                 suffixIcon: IconButton(
                                   icon: Icon(
                                     _obscureToken
                                         ? Icons.visibility_off_rounded
                                         : Icons.visibility_rounded,
+                                    size: 18,
                                   ),
                                   onPressed: () =>
                                       setState(() => _obscureToken = !_obscureToken),

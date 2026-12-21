@@ -16,6 +16,9 @@ class AppStorage {
   static const _defaultPrinterKey = 'defaultPrinter.v1';
   static const _darkModeKey = 'darkMode.v1';
   static const _hostsKey = 'hosts.v2';
+  static const _jobSettingsKey = 'job_settings.v1';
+  static const _notificationsKey = 'job_notifications.v1';
+  static const _presetsKey = 'print_presets.v1';
 
   final bool _inMemory;
   bool get isInMemory => _inMemory;
@@ -82,12 +85,64 @@ class AppStorage {
   }
 
   Future<void> saveHistory(List<PrintRecord> records) async {
-    final encoded = PrintRecord.encodeAll(records.take(100).toList());
+    final encoded = PrintRecord.encodeAll(records.take(200).toList());
     if (_inMemory) {
       _memoryStore[_historyKey] = encoded;
       return;
     }
     await _prefs!.setString(_historyKey, encoded);
+  }
+
+  Future<Map<String, dynamic>> getJobSettings() async {
+    final raw = _inMemory
+        ? _memoryStore[_jobSettingsKey] as String?
+        : await _prefs!.getString(_jobSettingsKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final parsed = jsonDecode(raw);
+      return parsed is Map<String, dynamic> ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveJobSettings(Map<String, dynamic> settings) async {
+    final encoded = jsonEncode(settings);
+    if (_inMemory) {
+      _memoryStore[_jobSettingsKey] = encoded;
+      return;
+    }
+    await _prefs!.setString(_jobSettingsKey, encoded);
+  }
+
+  Future<String?> getRawNotifications() async {
+    if (_inMemory) {
+      return _memoryStore[_notificationsKey] as String?;
+    }
+    return await _prefs!.getString(_notificationsKey);
+  }
+
+  Future<void> saveRawNotifications(String encoded) async {
+    if (_inMemory) {
+      _memoryStore[_notificationsKey] = encoded;
+      return;
+    }
+    await _prefs!.setString(_notificationsKey, encoded);
+  }
+
+  Future<String?> getRawPresets() async {
+    if (_inMemory) {
+      return _memoryStore[_presetsKey] as String?;
+    }
+    return await _prefs!.getString(_presetsKey);
+  }
+
+  Future<void> saveRawPresets(String encoded) async {
+    if (_inMemory) {
+      _memoryStore[_presetsKey] = encoded;
+      return;
+    }
+    await _prefs!.setString(_presetsKey, encoded);
   }
 
   Future<void> clearHistory() async {
@@ -236,5 +291,57 @@ class AppStorage {
       } catch (_) {}
     }
     return created;
+  }
+
+  // --- File Session Tokens & Mobile File PIN Vault (Encrypted via FlutterSecureStorage) ---
+
+  Future<void> saveFileSessionToken(String hostId, String sessionToken) async {
+    _fallbackVault['file_session_$hostId'] = sessionToken;
+    if (_inMemory) return;
+    try {
+      await _secure.write(key: 'file_session_$hostId', value: sessionToken);
+    } catch (_) {}
+  }
+
+  Future<String?> getFileSessionToken(String hostId) async {
+    if (_inMemory) return _fallbackVault['file_session_$hostId'];
+    try {
+      final value = await _secure.read(key: 'file_session_$hostId');
+      if (value != null && value.isNotEmpty) return value;
+    } catch (_) {}
+    return _fallbackVault['file_session_$hostId'];
+  }
+
+  Future<void> deleteFileSessionToken(String hostId) async {
+    _fallbackVault.remove('file_session_$hostId');
+    if (_inMemory) return;
+    try {
+      await _secure.delete(key: 'file_session_$hostId');
+    } catch (_) {}
+  }
+
+  Future<void> writeSecureValue(String key, String value) async {
+    _fallbackVault[key] = value;
+    if (_inMemory) return;
+    try {
+      await _secure.write(key: key, value: value);
+    } catch (_) {}
+  }
+
+  Future<String?> readSecureValue(String key) async {
+    if (_inMemory) return _fallbackVault[key];
+    try {
+      final value = await _secure.read(key: key);
+      if (value != null && value.isNotEmpty) return value;
+    } catch (_) {}
+    return _fallbackVault[key];
+  }
+
+  Future<void> deleteSecureValue(String key) async {
+    _fallbackVault.remove(key);
+    if (_inMemory) return;
+    try {
+      await _secure.delete(key: key);
+    } catch (_) {}
   }
 }

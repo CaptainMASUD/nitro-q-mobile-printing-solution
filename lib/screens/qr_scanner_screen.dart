@@ -55,7 +55,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
     if (_invalidNotice == null) {
       setState(() {
         _invalidNotice =
-            'Not a Universal Print QR code. Point at the QR code under Device Pairing on your PC.';
+            'Not a NitroQ QR code. Point at the Standard Printer QR or Secure File Access QR on your PC.';
       });
     }
   }
@@ -220,7 +220,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Point your camera at the QR code under "Device Pairing" on Universal Print Desktop Host to connect instantly.',
+                              'Point your camera at the QR code under "Device Pairing" on NitroQ Desktop Host to connect instantly.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.9),

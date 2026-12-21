@@ -3,6 +3,17 @@ using System.Text.RegularExpressions;
 namespace UniversalPrint.Shared.Models;
 
 /// <summary>
+/// Scheduling priority levels for print jobs.
+/// </summary>
+public enum PrintJobPriority
+{
+    Low = 0,
+    Normal = 1,
+    High = 2,
+    Urgent = 3
+}
+
+/// <summary>
 /// Per-job print settings supplied by mobile clients on POST /print.
 /// </summary>
 public sealed partial class AgentPrintOptions
@@ -12,6 +23,27 @@ public sealed partial class AgentPrintOptions
     public string? Orientation { get; init; }
     public string? PaperSize { get; init; }
     public bool FitToPage { get; init; } = true;
+    public PrintJobPriority Priority { get; init; } = PrintJobPriority.Normal;
+
+    public static PrintJobPriority ParsePriority(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return PrintJobPriority.Normal;
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "low" or "0" => PrintJobPriority.Low,
+            "high" or "2" => PrintJobPriority.High,
+            "urgent" or "3" => PrintJobPriority.Urgent,
+            _ => PrintJobPriority.Normal
+        };
+    }
+
+    public static uint ToSpoolerPriority(PrintJobPriority priority) => priority switch
+    {
+        PrintJobPriority.Low => 1,
+        PrintJobPriority.High => 66,
+        PrintJobPriority.Urgent => 99,
+        _ => 33
+    };
 
     [GeneratedRegex(@"^\d+(?:\s*-\s*\d+)?$", RegexOptions.Compiled)]
     private static partial Regex TokenRegex();

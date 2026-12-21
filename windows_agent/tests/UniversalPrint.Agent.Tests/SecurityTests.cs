@@ -218,5 +218,94 @@ public class SecurityTests : IDisposable
         Assert.Equal(9123, root.GetProperty("port").GetInt32());
         Assert.True(root.GetProperty("secure").GetBoolean());
         Assert.Equal(95, root.GetProperty("certificateSha256").GetString()?.Length);
+        Assert.True(root.TryGetProperty("ipAddresses", out var ips));
+        Assert.Equal(JsonValueKind.Array, ips.ValueKind);
+    }
+
+    [Fact]
+    public async Task AgentFileService_EnforcesShareBoundariesAndSupportsUploadListRead()
+    {
+        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var shareDir = Path.Combine(docs, "NitroQ_SafeShareTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(shareDir);
+        try
+        {
+            var vault = new DpapiTokenVault(_options, NullLogger<DpapiTokenVault>.Instance);
+            var policy = new SecurityPolicyService(_options, vault, NullLogger<SecurityPolicyService>.Instance);
+            policy.SetFileSharingEnabled(true);
+
+            var (_, device, _, _) = vault.EnsureDevicePairedForSecureFileAccess(
+                "dev-file-test", "Admin Phone", "127.0.0.1", DevicePermissionLevel.FilesReadWrite, null);
+            Assert.NotNull(device);
+
+            var (addOk, _, addErr) = policy.SaveAuthorizedFolder(new AuthorizedFolderRule
+            {
+                Name = "OfficeDocs",
+                Path = shareDir,
+                AccessMode = FolderAccessMode.ReadWrite
+            });
+            Assert.True(addOk, addErr);
+
+            // System folders and broad user profile roots must always be rejected
+            var (sysOk, _, _) = policy.SaveAuthorizedFolder(new AuthorizedFolderRule
+            {
+                Name = "WinSys",
+                Path = Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                AccessMode = FolderAccessMode.ReadOnly
+            });
+            Assert.False(sysOk);
+
+            var (usersOk, _, _) = policy.SaveAuthorizedFolder(new AuthorizedFolderRule
+            {
+                Name = "UsersRoot",
+                Path = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                AccessMode = FolderAccessMode.ReadOnly
+            });
+            Assert.False(usersOk);
+
+            var fileService = new UniversalPrint.Agent.Files.AgentFileService(policy);
+
+            var shares = fileService.GetAuthorizedShares(device.DeviceId);
+            Assert.Single(shares);
+            Assert.Equal("OfficeDocs", shares[0].Name);
+
+            var createdDir = fileService.CreateDirectory(device.DeviceId, "OfficeDocs", null, "Reports");
+            Assert.True(createdDir.IsDirectory);
+            Assert.Equal("Reports", createdDir.RelativePath);
+
+            var sampleBytes = "NitroQ Shared File Test"u8.ToArray();
+            await using var uploadMs = new MemoryStream(sampleBytes);
+            var uploaded = await fileService.SaveUploadedFileAsync(
+                device.DeviceId, "OfficeDocs", "Reports", "hello.txt", uploadMs, 1024 * 1024, CancellationToken.None);
+            Assert.Equal("hello.txt", uploaded.Name);
+            Assert.Equal("Reports/hello.txt", uploaded.RelativePath);
+
+            var listing = fileService.ListEntries(device.DeviceId, "OfficeDocs", "Reports");
+            Assert.Single(listing.Entries);
+            Assert.Equal("hello.txt", listing.Entries[0].Name);
+
+            var (readStream, fileName, _) = fileService.OpenReadFile(device.DeviceId, "OfficeDocs", "Reports/hello.txt");
+            await using (readStream)
+            using (var outMs = new MemoryStream())
+            {
+                await readStream.CopyToAsync(outMs);
+                Assert.Equal("hello.txt", fileName);
+                Assert.Equal(sampleBytes, outMs.ToArray());
+            }
+
+            // Security assertions: traversal and unauthorized shares must throw UnauthorizedAccessException
+            Assert.Throws<UnauthorizedAccessException>(() => fileService.ListEntries(device.DeviceId, "OfficeDocs", "../"));
+            Assert.Throws<UnauthorizedAccessException>(() => fileService.OpenReadFile(device.DeviceId, "OfficeDocs", @"..\..\Windows\win.ini"));
+            Assert.Throws<UnauthorizedAccessException>(() => fileService.ListEntries(device.DeviceId, "WinSys", null));
+            Assert.Throws<UnauthorizedAccessException>(() => fileService.ListEntries(device.DeviceId, "C$", null));
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(shareDir)) Directory.Delete(shareDir, true);
+            }
+            catch { }
+        }
     }
 }

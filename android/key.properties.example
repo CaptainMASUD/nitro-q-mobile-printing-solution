@@ -1,0 +1,12 @@
+# NitroQ Android Production Release Signing Configuration
+# Copy this file to `android/key.properties` (git-ignored) and fill in your keystore details.
+# Never commit `android/key.properties` or any `.jks` / `.keystore` file to version control.
+#
+# Generate a release keystore locally with:
+#   keytool -genkey -v -keystore android/keystore/nitroq-release.jks ^
+#     -storetype JKS -keyalg RSA -keysize 4096 -validity 10000 -alias nitroq
+
+storeFile=../keystore/nitroq-release.jks
+storePassword=CHANGE_ME_STORE_PASSWORD
+keyAlias=nitroq
+keyPassword=CHANGE_ME_KEY_PASSWORD

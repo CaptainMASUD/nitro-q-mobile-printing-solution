@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/print_host.dart';
 import '../models/printer_device.dart';
 import '../services/app_controller.dart';
+import '../services/document_service.dart';
 import '../services/windows_connector_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/host_pairing_helper.dart';
@@ -12,16 +13,19 @@ import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
 import 'edit_print_host_screen.dart';
+import 'host_files_screen.dart';
 
 class PrintHostsScreen extends StatefulWidget {
   const PrintHostsScreen({
     super.key,
     required this.controller,
     this.initialBrowseHost,
+    this.onPrintDocument,
   });
 
   final AppController controller;
   final PrintHost? initialBrowseHost;
+  final Future<void> Function(SelectedDocument document)? onPrintDocument;
 
   @override
   State<PrintHostsScreen> createState() => _PrintHostsScreenState();
@@ -160,22 +164,27 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
       await _discoverHosts();
       return;
     }
-    for (final host in snapshot) {
-      await _testHostHealth(host);
-    }
+    await Future.wait(snapshot.map((host) => _testHostHealth(host, quiet: true)));
+    if (!mounted) return;
+    final onlineCount = widget.controller.hosts
+        .where((h) => h.status == HostHealthStatus.online)
+        .length;
+    _notify('$onlineCount of ${snapshot.length} Windows PC(s) online.');
   }
 
-  Future<void> _testHostHealth(PrintHost host) async {
+  Future<void> _testHostHealth(PrintHost host, {bool quiet = false}) async {
     setState(() => _busyHosts[host.id] = true);
     try {
       final token = host.authToken.isNotEmpty
           ? host.authToken
           : await widget.controller.getHostAuthToken(host.id);
 
+      final deviceId = await widget.controller.storage.getOrCreateInstallationId();
       final res = await _connector.checkStatus(
         host.host,
         host.port,
         authToken: token,
+        deviceId: deviceId,
         secure: host.secure,
         certificateSha256: host.certificateSha256,
       );
@@ -193,19 +202,24 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
         latencyMs: res.latencyMs,
         osInfo: res.osInfo,
         version: res.version,
+        statusResult: res,
       );
 
-      setState(() {
-        _hostStatusOverride[host.id] = res.message;
-      });
+      if (mounted) {
+        setState(() {
+          _hostStatusOverride[host.id] = res.message;
+        });
+      }
 
-      _notify(
-        res.isOnline
-            ? '${host.name} is ONLINE (${res.latencyMs ?? 0}ms)'
-            : 'Check failed: ${res.message}',
-      );
+      if (!quiet) {
+        _notify(
+          res.isOnline
+              ? '${host.name} is ONLINE (${res.latencyMs ?? 0}ms)'
+              : 'Check failed: ${res.message}',
+        );
+      }
     } catch (e) {
-      _notify('Host check failed: $e');
+      if (!quiet) _notify('Host check failed: $e');
     } finally {
       if (mounted) {
         setState(() => _busyHosts[host.id] = false);
@@ -392,8 +406,27 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Driver: ${p.driverName ?? 'Standard'} • Status: ${p.status}',
-                                      style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                      [
+                                        p.status,
+                                        if (p.activeJobs > 0) '${p.activeJobs} active',
+                                        if (p.supportsColor != null)
+                                          (p.supportsColor! ? 'Color' : 'Mono'),
+                                        if (p.supportsDuplex == true) 'Duplex',
+                                        if (p.hasPaperJam) 'Paper Jam',
+                                        if (p.isPaperOut) 'Paper Empty',
+                                        if (p.isNoToner)
+                                          'Toner Empty'
+                                        else if (p.isTonerLow)
+                                          'Toner Low',
+                                        if (p.driverName != null && p.driverName!.isNotEmpty)
+                                          p.driverName!,
+                                      ].join(' • '),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: (p.hasPaperJam || p.isPaperOut || p.isNoToner)
+                                            ? AppColors.warning
+                                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -435,6 +468,8 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                                           connectorCertificateSha256: host.certificateSha256,
                                           hostId: host.id,
                                           authToken: host.authToken,
+                                          groupName: host.siteLabel == 'Local Network' ? '' : host.siteLabel,
+                                          capabilities: p.toCapabilities(),
                                         );
                                         await widget.controller.savePrinter(device);
                                         updateSheet(() {});
@@ -510,6 +545,12 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
           gradient: [AppColors.windowsBlue, AppColors.windowsSky],
         ),
         actions: [
+          if (hosts.length > 1)
+            IconButton(
+              tooltip: 'Refresh All Hosts',
+              icon: const Icon(Icons.sync_rounded),
+              onPressed: _refreshAllHosts,
+            ),
           IconButton(
             tooltip: 'Pair via QR / Link',
             icon: const Icon(Icons.qr_code_scanner_rounded),
@@ -530,22 +571,82 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
           children: [
           SectionHeader(
             'CONNECTED PCs (${hosts.length})',
-            trailing: TextButton.icon(
-              onPressed: _discovering ? null : _discoverHosts,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              icon: _discovering
-                  ? const InlineSpinner(size: 14)
-                  : const Icon(Icons.radar_rounded, size: 16),
-              label: Text(
-                _discovering ? 'Scanning...' : 'Find PCs',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
+            trailing: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (hosts.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: _refreshAllHosts,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 15),
+                    label: const Text(
+                      'Check All',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                TextButton.icon(
+                  onPressed: _discovering ? null : _discoverHosts,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: _discovering
+                      ? const InlineSpinner(size: 14)
+                      : const Icon(Icons.radar_rounded, size: 16),
+                  label: Text(
+                    _discovering ? 'Scanning...' : 'Find PCs',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
             ),
           ),
+          if (hosts.length > 1) ...[
+            Builder(
+              builder: (context) {
+                final onlineHosts = hosts
+                    .where((h) => h.status == HostHealthStatus.online)
+                    .length;
+                final totalQueues = hosts.fold<int>(
+                  0,
+                  (sum, h) => sum + widget.controller.getPrintersForHost(h.id).length,
+                );
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: AppGlassTile(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.hub_rounded,
+                          size: 18,
+                          color: AppColors.windowsBlue,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '$onlineHosts of ${hosts.length} hosts online • $totalQueues linked printer${totalQueues == 1 ? '' : 's'}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
           const SizedBox(height: 6),
           if (hosts.isEmpty)
             HeroEmptyState(
@@ -554,7 +655,7 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
               badgeColor: AppColors.brand,
               color: AppColors.windowsBlue,
               title: 'No Windows print hosts added yet',
-              subtitle: 'Scan the QR code from Universal Print Host on your PC, or add a host manually.',
+              subtitle: 'Scan the QR code from NitroQ Host on your PC, or add a host manually.',
               action: Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -598,6 +699,17 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
     final isBusy = _busyHosts[host.id] == true;
     final linkedPrinters = widget.controller.getPrintersForHost(host.id);
     final friendlyOs = _friendlyOsLabel(host.osInfo);
+    final activeOnHost = linkedPrinters.fold<int>(
+      0,
+      (sum, p) => sum + (widget.controller.printerHealth[p.id]?.activeJobs ?? 0),
+    );
+    PrinterDevice? failoverBackup;
+    if (host.status == HostHealthStatus.error) {
+      for (final p in linkedPrinters) {
+        failoverBackup = widget.controller.getBackupPrinterForOfflineHost(p);
+        if (failoverBackup != null) break;
+      }
+    }
 
     final (statusColor, statusLabel) = switch (host.status) {
       HostHealthStatus.online => (
@@ -678,20 +790,33 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                 menuSubtitle: '${host.host}:${host.port}',
                 menuIcon: Icons.desktop_windows_rounded,
                 menuAccent: statusColor,
-                items: const [
-                  AppActionMenuItem<String>(
+                items: [
+                  const AppActionMenuItem<String>(
                     value: 'edit',
                     label: 'Edit Host',
                     icon: Icons.tune_rounded,
                     iconColor: AppColors.windowsBlue,
                   ),
-                  AppActionMenuItem<String>(
+                  if (host.authToken.isNotEmpty)
+                    AppActionMenuItem<String>(
+                      value: 'files',
+                      label: host.hasFileAccess
+                          ? 'Browse Shared Files'
+                          : 'Shared Files (Locked)',
+                      icon: host.hasFileAccess
+                          ? Icons.folder_shared_rounded
+                          : Icons.lock_outline_rounded,
+                      iconColor: host.hasFileAccess
+                          ? AppColors.windowsSky
+                          : AppColors.indigoAccent,
+                    ),
+                  const AppActionMenuItem<String>(
                     value: 'pair',
                     label: 'Pair with Code',
                     icon: Icons.key_rounded,
                     iconColor: AppColors.brand,
                   ),
-                  AppActionMenuItem<String>(
+                  const AppActionMenuItem<String>(
                     value: 'delete',
                     label: 'Remove Host',
                     icon: Icons.delete_outline_rounded,
@@ -702,6 +827,15 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                 onSelected: (val) {
                   if (val == 'edit') {
                     _editHostDialog(current: host);
+                  } else if (val == 'files') {
+                    AppRoute.push<void>(
+                      context,
+                      HostFilesScreen(
+                        controller: widget.controller,
+                        initialHost: host,
+                        onPrintDocument: widget.onPrintDocument,
+                      ),
+                    );
                   } else if (val == 'pair') {
                     _pairHost(host);
                   } else if (val == 'delete') {
@@ -739,8 +873,84 @@ class _PrintHostsScreenState extends State<PrintHostsScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
                 ),
+              if (host.authToken.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: (host.isBlocked
+                            ? AppColors.danger
+                            : host.hasFileAccess
+                                ? AppColors.success
+                                : AppColors.brand)
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    host.isBlocked
+                        ? 'Blocked'
+                        : host.permissionDisplayLabel,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: host.isBlocked
+                          ? AppColors.danger
+                          : host.hasFileAccess
+                              ? AppColors.success
+                              : AppColors.brand,
+                    ),
+                  ),
+                ),
+              if (activeOnHost > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.brand.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '$activeOnHost active job${activeOnHost == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.brand,
+                    ),
+                  ),
+                ),
             ],
           ),
+          if (failoverBackup != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.windowsBlue.withValues(alpha: isDark ? 0.14 : 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.windowsBlue.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.swap_horiz_rounded,
+                    size: 15,
+                    color: AppColors.windowsBlue,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Backup ready on ${failoverBackup.host}: ${failoverBackup.name}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (_hostStatusOverride[host.id] != null &&
               _hostStatusOverride[host.id]!.isNotEmpty) ...[
             const SizedBox(height: 6),

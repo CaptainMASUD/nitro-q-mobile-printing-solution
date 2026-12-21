@@ -11,6 +11,8 @@ public static class AgentConstants
 
     public const string DefaultDataDirectory = @"%ProgramData%\UniversalPrintAgent";
     public const string DevicesVaultFileName = "devices.vault";
+    public const string SecurityPolicyFileName = "security.policy.vault";
+    public const string SecurityAuditFileName = "security.audit.json";
     public const string PairingCodeFileName = "pairing.code";
     public const string CertificateFileName = "connector.pfx";
     public const string PrintHistoryFileName = "history.json";

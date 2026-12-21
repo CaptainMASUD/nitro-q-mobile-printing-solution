@@ -109,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Top AppBar & badges
-    expect(find.text('Universal Print v2.0'), findsOneWidget);
+    expect(find.bySemanticsLabel('NitroQ'), findsOneWidget);
     expect(find.text('IPP • Wi-Fi • Windows SMB'), findsOneWidget);
     expect(find.byTooltip('Notifications'), findsOneWidget);
     expect(find.byTooltip('Settings'), findsWidgets);

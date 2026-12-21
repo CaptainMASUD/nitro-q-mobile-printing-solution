@@ -81,6 +81,18 @@ void main() {
       );
     });
 
+    test('enableShapedFallback renders Bengali Unicode text to valid PDF via Skia shaper', () async {
+      final docService = DocumentService(enableShapedFallback: true);
+      final bengaliDoc = SelectedDocument(
+        name: 'bengali_shaped.txt',
+        bytes: Uint8List.fromList(utf8.encode('আমার সোনার বাংলা\nআমি তোমায় ভালোবাসি।')),
+      );
+
+      final pdfBytes = await docService.asPdf(bengaliDoc);
+      expect(pdfBytes.length, greaterThan(100));
+      expect(ascii.decode(pdfBytes.sublist(0, 5)), '%PDF-');
+    });
+
     test('asPdf converts sanitized ASCII and typography text to valid PDF', () async {
       final docService = DocumentService();
       final textDoc = SelectedDocument(

@@ -10,6 +10,7 @@ public interface IPrinterManager
 {
     Task<List<PrinterInfo>> GetInstalledPrintersAsync();
     Task<bool> SetDefaultPrinterAsync(string printerName);
+    Task<(bool Success, string? Error)> SetPrinterSharedAsync(string printerName, bool shared, string? shareName = null);
     void OpenPrintQueue(string printerName);
     void PrintTestPage(string printerName);
 }
@@ -74,6 +75,49 @@ public class WindowsPrinterManager : IPrinterManager
     public Task<bool> SetDefaultPrinterAsync(string printerName)
     {
         return Task.Run(() => WinSpool.SetDefaultPrinter(printerName));
+    }
+
+    public Task<(bool Success, string? Error)> SetPrinterSharedAsync(
+        string printerName,
+        bool shared,
+        string? shareName = null)
+    {
+        return Task.Run<(bool Success, string? Error)>(() =>
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(printerName))
+                    return (false, "Printer name is required.");
+
+                string SanitizePsArg(string s) => s.Replace("'", "''").Trim();
+                var safeName = SanitizePsArg(printerName);
+                var effectiveShare = string.IsNullOrWhiteSpace(shareName)
+                    ? printerName.Replace(' ', '_')
+                    : shareName.Trim();
+                var safeShare = SanitizePsArg(effectiveShare);
+
+                var script = shared
+                    ? $"Set-Printer -Name '{safeName}' -Shared $true -ShareName '{safeShare}'"
+                    : $"Set-Printer -Name '{safeName}' -Shared $false";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -NonInteractive -Command \"{script}\"",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using var p = Process.Start(psi);
+                p?.WaitForExit(12000);
+                if (p?.ExitCode == 0) return (true, null);
+                return (false, $"Windows Set-Printer exited with code {p?.ExitCode}.");
+            }
+            catch (Exception ex)
+            {
+                return (false, ex.Message);
+            }
+        });
     }
 
     public void OpenPrintQueue(string printerName)

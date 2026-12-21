@@ -53,6 +53,18 @@ public static partial class WinSpool
     public const int JOB_STATUS_RESTART = 0x00000800;
     public const int JOB_STATUS_COMPLETE = 0x00001000;
 
+    public const uint JOB_CONTROL_PAUSE = 1;
+    public const uint JOB_CONTROL_RESUME = 2;
+    public const uint JOB_CONTROL_CANCEL = 3;
+    public const uint JOB_CONTROL_RESTART = 4;
+    public const uint JOB_CONTROL_DELETE = 5;
+    public const uint JOB_CONTROL_SENT_TO_PRINTER = 6;
+    public const uint JOB_CONTROL_LAST_PAGE_EJECTED = 7;
+
+    public const ushort DC_DUPLEX = 7;
+    public const ushort DC_PAPERNAMES = 16;
+    public const ushort DC_COLORDEVICE = 32;
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
     public struct PRINTER_INFO_2
     {
@@ -159,4 +171,29 @@ public static partial class WinSpool
         uint cbBuf,
         out uint pcbNeeded,
         out uint pcReturned);
+
+    [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
+    public static extern bool GetJob(
+        IntPtr hPrinter,
+        uint JobId,
+        uint Level,
+        IntPtr pJob,
+        uint cbBuf,
+        out uint pcbNeeded);
+
+    [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
+    public static extern bool SetJob(
+        IntPtr hPrinter,
+        uint JobId,
+        uint Level,
+        IntPtr pJob,
+        uint Command);
+
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int DeviceCapabilities(
+        string pDevice,
+        string pPort,
+        ushort fwCapability,
+        IntPtr pOutput,
+        IntPtr pDevMode);
 }

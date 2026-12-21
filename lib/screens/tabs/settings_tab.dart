@@ -1,5 +1,7 @@
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import '../../services/app_controller.dart';
+import '../../services/shared_intent_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui_kit.dart';
 
@@ -11,10 +13,12 @@ class SettingsTab extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onOpenPrintHosts,
+    this.onOpenSystemPrintSettings,
   });
 
   final AppController controller;
   final VoidCallback onOpenPrintHosts;
+  final VoidCallback? onOpenSystemPrintSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -133,6 +137,177 @@ class SettingsTab extends StatelessWidget {
             ),
           ),
         ),
+        if (Platform.isAndroid || onOpenSystemPrintSettings != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF131926) : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 8,
+                ),
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: _brand.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.print_rounded,
+                    color: _brand,
+                    size: 20,
+                  ),
+                ),
+                title: const Text(
+                  'Print from Gmail, Chrome & Files',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  'Turn on NitroQ in Android System Printing, or use Share / Open With',
+                  style: TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                onTap: onOpenSystemPrintSettings ??
+                    () => SharedIntentService.openSystemPrintSettings(),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 22),
+
+        const SectionHeader('PRINT QUEUE & RETRY'),
+        Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF131926) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.06),
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 4,
+                  ),
+                  secondary: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.success.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.autorenew_rounded,
+                      color: AppColors.success,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Auto-retry safe failures',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  subtitle: const Text(
+                    'Retries pre-spool errors; skips uncertain jobs to prevent duplicates',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  value: controller.autoRetryEnabled,
+                  onChanged: (v) => controller.saveJobSettings(autoRetryEnabled: v),
+                ),
+                if (controller.autoRetryEnabled) ...[
+                  Divider(
+                    height: 1,
+                    indent: 58,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.black.withValues(alpha: 0.05),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Max retry attempts',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [1, 2, 3, 5]
+                              .map((n) => ChoiceChip(
+                                    label: Text('$n'),
+                                    selected: controller.maxRetryAttempts == n,
+                                    onSelected: (_) => controller.saveJobSettings(
+                                      maxRetryAttempts: n,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ))
+                              .toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Divider(
+                    height: 1,
+                    indent: 58,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.black.withValues(alpha: 0.05),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Retry interval',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [10, 15, 30, 60]
+                              .map((s) => ChoiceChip(
+                                    label: Text('${s}s'),
+                                    selected: controller.retryIntervalSeconds == s,
+                                    onSelected: (_) => controller.saveJobSettings(
+                                      retryIntervalSeconds: s,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ))
+                              .toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 22),
 
         const SectionHeader('SYSTEM & PRIVACY'),
@@ -153,7 +328,7 @@ class SettingsTab extends StatelessWidget {
                 icon: Icons.description_outlined,
                 accent: _brand,
                 title: 'Supported formats',
-                subtitle: 'PDF, JPG/PNG, DOCX, TXT, and CSV',
+                subtitle: 'PDF, JPG/PNG, DOCX, XLSX, HTML, EML, TXT, CSV',
               ),
               Divider(
                 height: 1,
@@ -196,7 +371,7 @@ class SettingsTab extends StatelessWidget {
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
-              'UNIVERSAL PRINT  •  v2.0.0',
+              'NITROQ  •  v2.0.0',
               style: TextStyle(
                 fontSize: 11,
                 letterSpacing: 1.2,

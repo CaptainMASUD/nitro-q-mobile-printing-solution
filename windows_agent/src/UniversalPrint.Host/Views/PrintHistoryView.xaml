@@ -8,6 +8,7 @@
              d:DesignHeight="600" d:DesignWidth="800">
     <UserControl.Resources>
         <conv:StatusToColorConverter x:Key="StatusToColor" />
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
     </UserControl.Resources>
 
     <Grid Margin="24">
@@ -20,7 +21,7 @@
 
         <!-- Header -->
         <TextBlock Grid.Row="0" Text="Print Job History" Style="{StaticResource HeaderTitle}" />
-        <TextBlock Grid.Row="0" Text="Audit log of documents submitted through the Universal Print Host and Agent" Style="{StaticResource HeaderSubtitle}" Margin="0,28,0,16" />
+        <TextBlock Grid.Row="0" Text="Audit log of documents submitted through the NitroQ Host and Agent" Style="{StaticResource HeaderSubtitle}" Margin="0,28,0,16" />
 
         <!-- Search & Toolbar -->
         <Grid Grid.Row="1" Margin="0,0,0,12">
@@ -57,25 +58,45 @@
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding DocumentName}" Foreground="{StaticResource BrushTextPrimary}" FontWeight="SemiBold" FontSize="14" />
-                                <TextBlock Text="{Binding JobId, StringFormat=' (Job #{0})'}" Foreground="{StaticResource BrushTextMuted}" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Priority, StringFormat=' [{0}]'}" Foreground="{StaticResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding JobId, StringFormat=' (Spooler #{0})'}" Foreground="{StaticResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                 <TextBlock Text="Target: " Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
-                                <TextBlock Text="{Binding PrinterName}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,16,0" />
+                                <TextBlock Text="{Binding PrinterName}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,14,0" />
 
                                 <TextBlock Text="Client: " Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
-                                <TextBlock Text="{Binding ClientName}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,16,0" />
+                                <TextBlock Text="{Binding ClientName}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,14,0" />
+
+                                <TextBlock Text="Pages: " Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
+                                <TextBlock Text="{Binding PagesPrinted}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" />
+                                <TextBlock Text="/" Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
+                                <TextBlock Text="{Binding TotalPages}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" Margin="0,0,14,0" />
 
                                 <TextBlock Text="Time: " Foreground="{StaticResource BrushTextMuted}" FontSize="12" />
                                 <TextBlock Text="{Binding SubmittedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" Foreground="{StaticResource BrushTextSecondary}" FontSize="12" />
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- Status Badge -->
-                        <Border Grid.Column="2" VerticalAlignment="Center" Padding="8,4" CornerRadius="12" Background="#11FFFFFF" BorderBrush="{Binding Status, Converter={StaticResource StatusToColor}}" BorderThickness="1">
-                            <TextBlock Text="{Binding Status}" Foreground="{Binding Status, Converter={StaticResource StatusToColor}}" FontWeight="SemiBold" FontSize="12" />
-                        </Border>
+                        <!-- Action Controls & Status Badge -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Pause" Style="{StaticResource OutlineButton}" Padding="8,4" Margin="0,0,6,0"
+                                    Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding DataContext.PauseJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}" />
+                            <Button Content="Resume" Style="{StaticResource OutlineButton}" Padding="8,4" Margin="0,0,6,0"
+                                    Visibility="{Binding CanResume, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding DataContext.ResumeJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}" />
+                            <Button Content="Cancel" Style="{StaticResource DangerButton}" Padding="8,4" Margin="0,0,10,0"
+                                    Visibility="{Binding CanCancel, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding DataContext.CancelJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}" />
+                            <Border VerticalAlignment="Center" Padding="8,4" CornerRadius="12" Background="#11FFFFFF" BorderBrush="{Binding Status, Converter={StaticResource StatusToColor}}" BorderThickness="1">
+                                <TextBlock Text="{Binding Status}" Foreground="{Binding Status, Converter={StaticResource StatusToColor}}" FontWeight="SemiBold" FontSize="12" />
+                            </Border>
+                        </StackPanel>
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>

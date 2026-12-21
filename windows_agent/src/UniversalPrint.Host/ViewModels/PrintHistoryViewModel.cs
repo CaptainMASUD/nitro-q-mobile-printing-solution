@@ -35,6 +35,9 @@ public class PrintHistoryViewModel : ViewModelBase
 
     public ICommand RefreshCommand { get; }
     public ICommand ClearHistoryCommand { get; }
+    public ICommand PauseJobCommand { get; }
+    public ICommand ResumeJobCommand { get; }
+    public ICommand CancelJobCommand { get; }
 
     public PrintHistoryViewModel(IPrintHistoryService historyService)
     {
@@ -49,7 +52,19 @@ public class PrintHistoryViewModel : ViewModelBase
             StatusMessage = "Print history cleared.";
         });
 
+        PauseJobCommand = new AsyncRelayCommand(async param => await ExecuteJobControlAsync(param, "pause"));
+        ResumeJobCommand = new AsyncRelayCommand(async param => await ExecuteJobControlAsync(param, "resume"));
+        CancelJobCommand = new AsyncRelayCommand(async param => await ExecuteJobControlAsync(param, "cancel"));
+
         _ = LoadHistoryAsync();
+    }
+
+    private async Task ExecuteJobControlAsync(object? param, string action)
+    {
+        if (param is not PrintJobRecord job) return;
+        var res = await _historyService.ControlJobAsync(job.Id, action);
+        await LoadHistoryAsync();
+        StatusMessage = res.Success ? res.Message : (res.Error ?? $"Failed to {action} job.");
     }
 
     public async Task LoadHistoryAsync()

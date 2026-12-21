@@ -20,7 +20,7 @@
 
         <!-- Header -->
         <TextBlock Grid.Row="0" Text="SMB Shared Folders" Style="{StaticResource HeaderTitle}" />
-        <TextBlock Grid.Row="0" Text="Manage Windows network shared folders accessible by Universal Print mobile clients" Style="{StaticResource HeaderSubtitle}" Margin="0,28,0,16" />
+        <TextBlock Grid.Row="0" Text="Manage Windows network shared folders accessible by NitroQ mobile clients" Style="{StaticResource HeaderSubtitle}" Margin="0,28,0,16" />
 
         <!-- Toolbar -->
         <Grid Grid.Row="1" Margin="0,0,0,12">

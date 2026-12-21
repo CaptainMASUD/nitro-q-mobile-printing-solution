@@ -71,16 +71,44 @@ public class WindowsPrintService : IPrintService
 
                             var isDefault = string.Equals(info.pPrinterName, defaultPrinter, StringComparison.OrdinalIgnoreCase);
                             var isShared = !string.IsNullOrWhiteSpace(info.pShareName) || (info.Attributes & 0x00000008) != 0;
+                            var printerName = info.pPrinterName ?? string.Empty;
+                            var portName = info.pPortName ?? string.Empty;
+                            var statusText = TranslatePrinterStatus(info.Status);
+                            var isOnline = !statusText.Contains("Offline", StringComparison.OrdinalIgnoreCase) &&
+                                           !statusText.Contains("Error", StringComparison.OrdinalIgnoreCase) &&
+                                           !statusText.Contains("Paper Jam", StringComparison.OrdinalIgnoreCase) &&
+                                           !statusText.Contains("Paper Out", StringComparison.OrdinalIgnoreCase);
+
+                            var (supportsColor, supportsDuplex, paperSizes) = QueryDriverCapabilities(printerName, portName);
+                            var hasJam = (info.Status & WinSpool.PRINTER_STATUS_PAPER_JAM) != 0;
+                            var isOut = (info.Status & WinSpool.PRINTER_STATUS_PAPER_OUT) != 0;
+                            var isDoor = (info.Status & WinSpool.PRINTER_STATUS_DOOR_OPEN) != 0;
+                            var isTonerLow = (info.Status & WinSpool.PRINTER_STATUS_TONER_LOW) != 0;
+                            var isNoToner = (info.Status & WinSpool.PRINTER_STATUS_NO_TONER) != 0;
+                            var faults = BuildFaultReasons(info.Status);
+                            var activeJobs = GetActiveJobCount(printerName);
 
                             printers.Add(new PrinterInfo
                             {
-                                Name = info.pPrinterName ?? string.Empty,
+                                Name = printerName,
                                 ShareName = info.pShareName ?? string.Empty,
                                 DriverName = info.pDriverName ?? string.Empty,
-                                PortName = info.pPortName ?? string.Empty,
+                                PortName = portName,
                                 IsDefault = isDefault,
                                 IsShared = isShared,
-                                Status = TranslatePrinterStatus(info.Status)
+                                Status = statusText,
+                                IsOnline = isOnline,
+                                ActiveJobs = activeJobs,
+                                SupportsColor = supportsColor,
+                                SupportsDuplex = supportsDuplex,
+                                SupportedPaperSizes = paperSizes,
+                                HasPaperJam = hasJam,
+                                IsPaperOut = isOut,
+                                IsDoorOpen = isDoor,
+                                IsTonerLow = isTonerLow,
+                                IsNoToner = isNoToner,
+                                InkTonerStatus = isNoToner ? "Empty" : (isTonerLow ? "Low" : null),
+                                FaultReasons = faults
                             });
                         }
                     }
@@ -119,7 +147,7 @@ public class WindowsPrintService : IPrintService
             };
         }
 
-        var activeJobs = GetActiveJobCount(printer.Name);
+        var activeJobs = printer.ActiveJobs > 0 ? printer.ActiveJobs : GetActiveJobCount(printer.Name);
         var isOnline = !printer.Status.Contains("Offline", StringComparison.OrdinalIgnoreCase) &&
                        !printer.Status.Contains("Error", StringComparison.OrdinalIgnoreCase);
 
@@ -129,7 +157,17 @@ public class WindowsPrintService : IPrintService
             IsOnline = isOnline,
             PrinterStatus = printer.Status,
             ActiveJobs = activeJobs,
-            IsDefault = printer.IsDefault
+            IsDefault = printer.IsDefault,
+            SupportsColor = printer.SupportsColor,
+            SupportsDuplex = printer.SupportsDuplex,
+            SupportedPaperSizes = printer.SupportedPaperSizes,
+            HasPaperJam = printer.HasPaperJam,
+            IsPaperOut = printer.IsPaperOut,
+            IsDoorOpen = printer.IsDoorOpen,
+            IsTonerLow = printer.IsTonerLow,
+            IsNoToner = printer.IsNoToner,
+            InkTonerStatus = printer.InkTonerStatus,
+            FaultReasons = printer.FaultReasons
         };
     }
 
@@ -171,6 +209,14 @@ public class WindowsPrintService : IPrintService
         {
             var job = activeJob.Value;
             var (statusLabel, isError, isTerminal) = TranslateJobStatus(job.Status, job.pStatus);
+            var confirmedPrinted = (job.Status & WinSpool.JOB_STATUS_PRINTED) != 0 ||
+                                   (job.Status & WinSpool.JOB_STATUS_COMPLETE) != 0;
+            var isPaused = (job.Status & WinSpool.JOB_STATUS_PAUSED) != 0;
+            var totalPages = (int)job.TotalPages;
+            var pagesPrinted = (int)job.PagesPrinted;
+            int? progressPercent = totalPages > 0
+                ? Math.Clamp((int)Math.Round(pagesPrinted * 100.0 / totalPages), 0, 100)
+                : null;
             return new JobStatusResponse
             {
                 JobId = jobId,
@@ -180,10 +226,15 @@ public class WindowsPrintService : IPrintService
                 InSpooler = true,
                 IsTerminal = isTerminal,
                 HasError = isError,
-                PagesPrinted = (int)job.PagesPrinted,
-                TotalPages = (int)job.TotalPages,
-                Message = job.TotalPages > 0
-                    ? $"Job #{jobId}: {statusLabel} ({job.PagesPrinted}/{job.TotalPages} pages)"
+                ConfirmedPrinted = confirmedPrinted,
+                PagesPrinted = pagesPrinted,
+                TotalPages = totalPages,
+                ProgressPercent = progressPercent,
+                CanPause = !isTerminal && !isPaused,
+                CanResume = !isTerminal && isPaused,
+                CanCancel = !isTerminal,
+                Message = totalPages > 0
+                    ? $"Job #{jobId}: {statusLabel} ({pagesPrinted}/{totalPages} pages)"
                     : $"Job #{jobId}: {statusLabel}"
             };
         }
@@ -205,6 +256,7 @@ public class WindowsPrintService : IPrintService
                 InSpooler = false,
                 IsTerminal = false,
                 HasError = true,
+                OutcomeUncertain = true,
                 Message = $"Printer '{printer.Name}' reports: {printer.Status}."
             };
         }
@@ -217,8 +269,145 @@ public class WindowsPrintService : IPrintService
             InSpooler = false,
             IsTerminal = true,
             HasError = false,
-            Message = $"Job #{jobId} finished spooling on '{printer.Name}'."
+            ConfirmedPrinted = false,
+            Message = $"Job #{jobId} finished spooling on '{printer.Name}' (physical sheet output is not reported by this spooler)."
         };
+    }
+
+    public async Task<SpoolerControlResult> ControlSpoolerJobAsync(
+        string printerName,
+        int jobId,
+        SpoolerJobCommand command,
+        CancellationToken ct = default)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return new SpoolerControlResult(false, false, "Unsupported", "WinSpool controls are only available on Windows.", "UnsupportedPlatform");
+        }
+
+        if (jobId <= 0)
+        {
+            return new SpoolerControlResult(false, false, "Invalid", "Job does not have an active Windows Spooler Job ID yet.", "InvalidJobId");
+        }
+
+        var printers = await GetPrintersAsync(ct);
+        var target = printers.FirstOrDefault(p =>
+            string.Equals(p.Name, printerName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p.ShareName, printerName, StringComparison.OrdinalIgnoreCase));
+        if (target == null)
+        {
+            return new SpoolerControlResult(false, false, "PrinterNotFound", $"Printer '{printerName}' was not found.", "PrinterNotFound");
+        }
+
+        var activeJob = FindJobInSpooler(target.Name, jobId);
+        if (!activeJob.HasValue)
+        {
+            return new SpoolerControlResult(
+                false,
+                false,
+                "NotInSpooler",
+                $"Job #{jobId} has already left the Windows Print Spooler for '{target.Name}' and can no longer be modified.",
+                "JobNotInSpooler");
+        }
+
+        uint nativeCommand = command switch
+        {
+            SpoolerJobCommand.Pause => WinSpool.JOB_CONTROL_PAUSE,
+            SpoolerJobCommand.Resume => WinSpool.JOB_CONTROL_RESUME,
+            SpoolerJobCommand.Cancel => WinSpool.JOB_CONTROL_CANCEL,
+            _ => throw new ArgumentOutOfRangeException(nameof(command))
+        };
+
+        if (!WinSpool.OpenPrinter(target.Name, out var hPrinter, IntPtr.Zero))
+        {
+            var err = Marshal.GetLastWin32Error();
+            return new SpoolerControlResult(false, true, "AccessDenied", $"Failed to open printer '{target.Name}' (Win32 error {err}).", "OpenPrinterFailed");
+        }
+
+        try
+        {
+            if (!WinSpool.SetJob(hPrinter, (uint)jobId, 0, IntPtr.Zero, nativeCommand))
+            {
+                var err = Marshal.GetLastWin32Error();
+                return new SpoolerControlResult(false, true, "SpoolerRejected", $"Windows Spooler rejected {command} on Job #{jobId} (Win32 error {err}).", "SetJobFailed");
+            }
+        }
+        finally
+        {
+            WinSpool.ClosePrinter(hPrinter);
+        }
+
+        var afterJob = FindJobInSpooler(target.Name, jobId);
+        var nextStatus = command switch
+        {
+            SpoolerJobCommand.Pause => "Paused",
+            SpoolerJobCommand.Resume => afterJob.HasValue
+                ? TranslateJobStatus(afterJob.Value.Status, afterJob.Value.pStatus).Label
+                : "Printing",
+            SpoolerJobCommand.Cancel => "Cancelled",
+            _ => "Unknown"
+        };
+
+        return new SpoolerControlResult(
+            true,
+            true,
+            nextStatus,
+            $"Spooler command '{command}' applied to Job #{jobId} on '{target.Name}'.");
+    }
+
+    public Task<bool> TrySetSpoolerJobPriorityAsync(
+        string printerName,
+        int jobId,
+        PrintJobPriority priority,
+        CancellationToken ct = default)
+    {
+        if (!OperatingSystem.IsWindows() || jobId <= 0 || string.IsNullOrWhiteSpace(printerName))
+        {
+            return Task.FromResult(false);
+        }
+
+        try
+        {
+            if (!WinSpool.OpenPrinter(printerName, out var hPrinter, IntPtr.Zero))
+            {
+                return Task.FromResult(false);
+            }
+
+            try
+            {
+                WinSpool.GetJob(hPrinter, (uint)jobId, 1, IntPtr.Zero, 0, out var cbNeeded);
+                if (cbNeeded == 0)
+                {
+                    return Task.FromResult(false);
+                }
+
+                var pJob = Marshal.AllocHGlobal((int)cbNeeded);
+                try
+                {
+                    if (!WinSpool.GetJob(hPrinter, (uint)jobId, 1, pJob, cbNeeded, out _))
+                    {
+                        return Task.FromResult(false);
+                    }
+
+                    var priorityOffset = (int)Marshal.OffsetOf<WinSpool.JOB_INFO_1>(nameof(WinSpool.JOB_INFO_1.Priority));
+                    Marshal.WriteInt32(pJob, priorityOffset, (int)AgentPrintOptions.ToSpoolerPriority(priority));
+                    return Task.FromResult(WinSpool.SetJob(hPrinter, (uint)jobId, 1, pJob, 0));
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(pJob);
+                }
+            }
+            finally
+            {
+                WinSpool.ClosePrinter(hPrinter);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not adjust spooler priority for job #{JobId} on {Printer}", jobId, printerName);
+            return Task.FromResult(false);
+        }
     }
 
     public static (string Label, bool HasError, bool IsTerminal) TranslateJobStatus(uint status, string? rawStatus = null)
@@ -408,6 +597,11 @@ public class WindowsPrintService : IPrintService
 
             if (detectedJobId.HasValue)
             {
+                if (options != null && options.Priority != PrintJobPriority.Normal)
+                {
+                    await TrySetSpoolerJobPriorityAsync(targetPrinter.Name, detectedJobId.Value, options.Priority, ct);
+                }
+
                 _logger.LogInformation("Print job #{JobId} successfully accepted by Windows Spooler for '{Printer}'",
                     detectedJobId.Value, targetPrinter.Name);
 
@@ -417,9 +611,30 @@ public class WindowsPrintService : IPrintService
                     Verified = true,
                     JobId = detectedJobId.Value,
                     Printer = targetPrinter.Name,
+                    Priority = options?.Priority.ToString() ?? "Normal",
                     Method = "SumatraPDF",
                     FileSizeKb = fileSizeKb,
                     Message = $"Job #{detectedJobId.Value} accepted by Windows Print Spooler for {targetPrinter.Name}."
+                };
+            }
+
+            if (process.ExitCode != 0)
+            {
+                var errOut = await process.StandardError.ReadToEndAsync(ct);
+                _logger.LogWarning("SumatraPDF exited with code {ExitCode} for '{Printer}': {Err}",
+                    process.ExitCode, targetPrinter.Name, errOut);
+                return new PrintJobResponse
+                {
+                    Success = false,
+                    Verified = false,
+                    Status = "RenderFailed",
+                    Printer = targetPrinter.Name,
+                    Priority = options?.Priority.ToString() ?? "Normal",
+                    Method = "SumatraPDF",
+                    FileSizeKb = fileSizeKb,
+                    Error = string.IsNullOrWhiteSpace(errOut)
+                        ? $"SumatraPDF failed before spooling (exit code {process.ExitCode})."
+                        : $"SumatraPDF failed: {errOut.Trim()}"
                 };
             }
 
@@ -432,6 +647,7 @@ public class WindowsPrintService : IPrintService
                 Status = "submitted_unverified",
                 JobId = null,
                 Printer = targetPrinter.Name,
+                Priority = options?.Priority.ToString() ?? "Normal",
                 Method = "SumatraPDF",
                 FileSizeKb = fileSizeKb,
                 Message = $"Print job submitted via SumatraPDF for {targetPrinter.Name}, but Windows spooler confirmation was unverified."
@@ -480,6 +696,96 @@ public class WindowsPrintService : IPrintService
         if ((status & WinSpool.PRINTER_STATUS_DOOR_OPEN) != 0) states.Add("Door Open");
 
         return states.Count > 0 ? string.Join(", ", states) : "Normal";
+    }
+
+    private (bool? SupportsColor, bool? SupportsDuplex, List<string> PaperSizes) QueryDriverCapabilities(
+        string printerName,
+        string portName)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(printerName))
+        {
+            return (null, null, []);
+        }
+
+        bool? supportsColor = null;
+        bool? supportsDuplex = null;
+        var paperSizes = new List<string>();
+
+        try
+        {
+            var colorRes = WinSpool.DeviceCapabilities(printerName, portName, WinSpool.DC_COLORDEVICE, IntPtr.Zero, IntPtr.Zero);
+            if (colorRes == 1) supportsColor = true;
+            else if (colorRes == 0) supportsColor = false;
+
+            var duplexRes = WinSpool.DeviceCapabilities(printerName, portName, WinSpool.DC_DUPLEX, IntPtr.Zero, IntPtr.Zero);
+            if (duplexRes == 1) supportsDuplex = true;
+            else if (duplexRes == 0) supportsDuplex = false;
+
+            var paperCount = WinSpool.DeviceCapabilities(printerName, portName, WinSpool.DC_PAPERNAMES, IntPtr.Zero, IntPtr.Zero);
+            if (paperCount > 0 && paperCount <= 256)
+            {
+                const int charsPerEntry = 64;
+                const int bytesPerEntry = charsPerEntry * 2;
+                var buf = Marshal.AllocHGlobal(paperCount * bytesPerEntry);
+                try
+                {
+                    var returned = WinSpool.DeviceCapabilities(printerName, portName, WinSpool.DC_PAPERNAMES, buf, IntPtr.Zero);
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < Math.Min(returned, paperCount); i++)
+                    {
+                        var raw = Marshal.PtrToStringUni(IntPtr.Add(buf, i * bytesPerEntry), charsPerEntry);
+                        var clean = raw?.Split('\0')[0].Trim();
+                        if (string.IsNullOrWhiteSpace(clean)) continue;
+                        var normalized = NormalizePaperLabel(clean);
+                        if (normalized != null && seen.Add(normalized))
+                        {
+                            paperSizes.Add(normalized);
+                        }
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(buf);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "DeviceCapabilities query failed for {Printer}", printerName);
+        }
+
+        return (supportsColor, supportsDuplex, paperSizes);
+    }
+
+    public static string? NormalizePaperLabel(string raw)
+    {
+        var lower = raw.ToLowerInvariant();
+        if (lower.Contains("a4")) return "A4";
+        if (lower.Contains("letter")) return "Letter";
+        if (lower.Contains("legal")) return "Legal";
+        if (lower.Contains("a5")) return "A5";
+        if (lower.Contains("a3")) return "A3";
+        return null;
+    }
+
+    public static List<string> BuildFaultReasons(uint status)
+    {
+        var list = new List<string>();
+        if ((status & WinSpool.PRINTER_STATUS_PAPER_JAM) != 0)
+            list.Add("Paper jam detected on printer");
+        if ((status & WinSpool.PRINTER_STATUS_PAPER_OUT) != 0)
+            list.Add("Paper tray is empty");
+        if ((status & WinSpool.PRINTER_STATUS_DOOR_OPEN) != 0)
+            list.Add("Printer cover is open");
+        if ((status & WinSpool.PRINTER_STATUS_NO_TONER) != 0)
+            list.Add("Toner or ink cartridge is empty");
+        else if ((status & WinSpool.PRINTER_STATUS_TONER_LOW) != 0)
+            list.Add("Toner or ink is running low");
+        if ((status & WinSpool.PRINTER_STATUS_OFFLINE) != 0)
+            list.Add("Printer is offline");
+        if ((status & WinSpool.PRINTER_STATUS_ERROR) != 0 && list.Count == 0)
+            list.Add("Printer reported an error");
+        return list;
     }
 
     private int GetActiveJobCount(string printerName)

@@ -7,8 +7,10 @@ import 'package:pdf/pdf.dart';
 import 'models/print_host.dart';
 import 'models/print_job_options.dart';
 import 'models/printer_device.dart';
+import 'models/printer_health.dart';
 import 'models/print_record.dart';
 import 'screens/print_hosts_screen.dart';
+import 'screens/host_files_screen.dart';
 import 'screens/edit_windows_printer_screen.dart';
 import 'screens/edit_ipp_printer_screen.dart';
 import 'screens/tabs/history_tab.dart';
@@ -20,14 +22,19 @@ import 'services/app_controller.dart';
 import 'services/document_service.dart';
 import 'services/discovery_service.dart';
 import 'services/ipp_service.dart';
+import 'services/job_queue_manager.dart';
+import 'services/local_notification_service.dart';
+import 'services/network_status_service.dart';
 import 'services/shared_intent_service.dart';
 import 'services/smb_service.dart';
+import 'utils/user_friendly_error.dart';
 import 'theme/app_theme.dart';
 import 'utils/host_pairing_helper.dart';
 import 'widgets/app_glass_popup.dart';
 import 'widgets/app_loaders.dart';
 import 'widgets/app_transitions.dart';
 import 'widgets/app_ui_kit.dart';
+import 'widgets/live_print_sheet.dart';
 import 'widgets/print_options_sheet.dart';
 
 void main() {
@@ -65,7 +72,7 @@ class _UniversalPrintAppState extends State<UniversalPrintApp> {
       builder: (context, isDark, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: 'Universal Print',
+          title: 'NitroQ',
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
@@ -83,7 +90,7 @@ class PrintShell extends StatefulWidget {
   State<PrintShell> createState() => _PrintShellState();
 }
 
-class _PrintShellState extends State<PrintShell> {
+class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
   static const _deepLinkMethodChannel = MethodChannel('universal_print/deeplink');
   static const _deepLinkEventChannel = EventChannel('universal_print/deeplink_events');
 
@@ -113,32 +120,102 @@ class _PrintShellState extends State<PrintShell> {
     final hasHostIssue = widget.controller.hosts.any(
       (h) => h.status == HostHealthStatus.unauthorized || h.status == HostHealthStatus.error,
     );
+    final hasPrinterFault =
+        widget.controller.printerHealth.values.any((h) => h.hasCriticalFault);
     final recentFailed = widget.controller.history.isNotEmpty &&
-        widget.controller.history.first.status == 'Failed';
-    return hasHostIssue || recentFailed;
+        widget.controller.history.first.isFailed;
+    final unread = widget.controller.unreadNotificationCount > 0;
+    return hasHostIssue || hasPrinterFault || recentFailed || unread;
   }
   List<PrinterDevice> discovered = [];
   List<PrintHost> discoveredHosts = [];
   StreamSubscription<dynamic>? _deepLinkSub;
   StreamSubscription<List<SharedFilePayload>>? _shareSub;
+  StreamSubscription<LocalNetworkStatus>? _networkSub;
+  Timer? _liveStatusTimer;
   List<SharedFilePayload>? _pendingSharedPayloads;
   bool _disposed = false;
+  bool _liveSheetOpen = false;
   bool _didInitialStatusProbe = false;
   bool _didInitialAutoScan = false;
-  final DocumentService documents = DocumentService();
+  bool _didInitialJobSync = false;
+  DocumentService documents = DocumentService(enableShapedFallback: true);
   final IppService ipp = IppService();
   final DiscoveryService discovery = DiscoveryService();
   final SmbService smb = SmbService();
   final SharedIntentService shareIntents = const SharedIntentService();
+  late final JobQueueManager jobQueue = JobQueueManager(
+    controller: widget.controller,
+    smb: smb,
+    ipp: ipp,
+    onNotice: _notice,
+  );
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onControllerUpdate);
     _initDeepLinks();
     _initShareIntents();
+    unawaited(_loadDocumentFonts());
+    _initNetworkAndJobs();
     _maybeScheduleInitialStatusRefresh();
     _maybeScheduleInitialAutoDiscovery();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !widget.controller.storage.isInMemory &&
+        mounted &&
+        !_disposed) {
+      if (widget.controller.printers.isNotEmpty) {
+        unawaited(_refreshPrintersStatus());
+      }
+      unawaited(jobQueue.syncHostJobs());
+      unawaited(jobQueue.tick());
+    }
+  }
+
+  Future<void> _loadDocumentFonts() async {
+    final loaded = await DocumentService.loadWithBundledFonts(
+      enableShapedFallback: true,
+    );
+    if (!_disposed && mounted) {
+      documents = loaded;
+    }
+  }
+
+  void _initNetworkAndJobs() {
+    if (widget.controller.storage.isInMemory) return;
+    _liveStatusTimer?.cancel();
+    _liveStatusTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted &&
+          !_disposed &&
+          widget.controller.loaded &&
+          widget.controller.printers.isNotEmpty) {
+        unawaited(_refreshPrintersStatus());
+      }
+    });
+    if (Platform.isAndroid) {
+      unawaited(widget.controller.localNotifications.requestPermission());
+      try {
+        _networkSub = const NetworkStatusService().changes.listen((net) {
+          if (net.canReachLocalDevices && !_disposed && mounted) {
+            unawaited(_refreshPrintersStatus());
+            if (widget.controller.hosts.isNotEmpty) {
+              unawaited(_scan(silent: true));
+            }
+            unawaited(jobQueue.tick());
+            unawaited(jobQueue.syncHostJobs());
+          }
+        }, onError: (_) {});
+      } catch (_) {}
+    }
+    if (widget.controller.loaded) {
+      jobQueue.ensurePollingActive();
+    }
   }
 
   void _maybeScheduleInitialStatusRefresh() {
@@ -179,32 +256,6 @@ class _PrintShellState extends State<PrintShell> {
       ipp: ipp,
       smb: smb,
     );
-  }
-
-  Future<void> _trackWindowsJob(
-    String recordId,
-    PrinterDevice printer,
-    int jobId,
-  ) async {
-    for (var attempt = 0; attempt < 6; attempt++) {
-      await Future<void>.delayed(const Duration(seconds: 2));
-      if (_disposed || !mounted) return;
-      final status = await smb.connector.getJobStatus(
-        printer,
-        jobId,
-        authToken: printer.authToken,
-      );
-      if (status == null || _disposed || !mounted) return;
-      await widget.controller.updateRecord(
-        recordId,
-        status: status.status,
-        details: status.message.isNotEmpty ? status.message : null,
-      );
-      if (status.hasError) {
-        _notice('${printer.name}: ${status.message}');
-      }
-      if (status.isTerminal) break;
-    }
   }
 
   void _initDeepLinks() {
@@ -256,6 +307,44 @@ class _PrintShellState extends State<PrintShell> {
       return;
     }
     try {
+      final first = payloads.length == 1 ? payloads.first : null;
+      if (first != null && first.sourceUrl != null && first.sourceUrl!.isNotEmpty) {
+        _setBusy(
+          true,
+          title: 'Loading shared web page...',
+          subtitle: first.subject ?? first.sourceUrl!,
+        );
+        try {
+          final webDoc = await DocumentService.fetchWebPageAsDocument(
+            first.sourceUrl!,
+            title: first.subject,
+          );
+          try {
+            await SharedIntentService.loadDocuments(payloads);
+          } catch (_) {}
+          if (!mounted) return;
+          setState(() {
+            selected = webDoc;
+            tab = 0;
+          });
+          _notice('Loaded "${webDoc.name}" — choose print settings.');
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _showPrintOptions();
+          });
+          return;
+        } catch (e) {
+          try {
+            await SharedIntentService.loadDocuments(payloads);
+          } catch (_) {}
+          _notice(
+            'Could not fetch page directly (${_errorText(e)}). In Chrome, tap Menu → Share → Print → NitroQ.',
+          );
+          return;
+        } finally {
+          if (mounted) _setBusy(false);
+        }
+      }
+
       final docs = await SharedIntentService.loadDocuments(payloads);
       if (docs.isEmpty || !mounted) return;
 
@@ -288,6 +377,32 @@ class _PrintShellState extends State<PrintShell> {
         selected = incoming;
         tab = 0;
       });
+
+      if (first != null && first.isSystemPrint) {
+        final paper = PrintPaperSize.values.firstWhere(
+          (s) => s.apiValue == first.paperSize,
+          orElse: () => PrintPaperSize.a4,
+        );
+        final sysOpts = PrintJobOptions(
+          copies: first.copies,
+          paperSize: paper,
+          landscape: first.landscape,
+        );
+        final target = widget.controller.getPrinterById(first.targetPrinterId);
+        if (target != null) {
+          _notice('Printing "${incoming.name}" on ${target.name}...');
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _printToDevice(target, options: sysOpts);
+          });
+          return;
+        }
+        _notice('Loaded "${incoming.name}" — choose a printer.');
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showPrintOptions(initialOptions: sysOpts);
+        });
+        return;
+      }
+
       final warning = DocumentService.inspectDocumentWarning(incoming);
       if (warning != null) {
         _notice(warning);
@@ -335,6 +450,14 @@ class _PrintShellState extends State<PrintShell> {
     setState(() {});
     _maybeScheduleInitialStatusRefresh();
     _maybeScheduleInitialAutoDiscovery();
+    if (!_didInitialJobSync &&
+        !widget.controller.storage.isInMemory &&
+        widget.controller.loaded) {
+      _didInitialJobSync = true;
+      jobQueue.ensurePollingActive();
+      unawaited(jobQueue.syncHostJobs());
+      unawaited(jobQueue.tick());
+    }
     final pendingShare = _pendingSharedPayloads;
     if (widget.controller.loaded && pendingShare != null) {
       _pendingSharedPayloads = null;
@@ -347,6 +470,10 @@ class _PrintShellState extends State<PrintShell> {
   @override
   void dispose() {
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    _liveStatusTimer?.cancel();
+    jobQueue.dispose();
+    _networkSub?.cancel();
     _deepLinkSub?.cancel();
     _shareSub?.cancel();
     widget.controller.removeListener(_onControllerUpdate);
@@ -365,6 +492,24 @@ class _PrintShellState extends State<PrintShell> {
       PrintHostsScreen(
         controller: widget.controller,
         initialBrowseHost: initialBrowseHost,
+        onPrintDocument: _openSharedDocumentForPrint,
+      ),
+    );
+  }
+
+  Future<void> _openSharedDocumentForPrint(SelectedDocument doc) async {
+    if (!mounted) return;
+    setState(() => selected = doc);
+    _showPrintOptions();
+  }
+
+  void _openSharedFiles({PrintHost? initialHost}) {
+    AppRoute.push<void>(
+      context,
+      HostFilesScreen(
+        controller: widget.controller,
+        initialHost: initialHost,
+        onPrintDocument: _openSharedDocumentForPrint,
       ),
     );
   }
@@ -657,6 +802,35 @@ class _PrintShellState extends State<PrintShell> {
     }
   }
 
+  Future<void> _openLivePrintSheet({String? initialJobId}) async {
+    if (!mounted || _liveSheetOpen) return;
+    _liveSheetOpen = true;
+    try {
+      await AppModal.showGlassBottomSheet<void>(
+        context: context,
+        builder: (_) => LivePrintSheet(
+          controller: widget.controller,
+          initialJobId: initialJobId,
+          onPauseJob: (record) async {
+            final res = await jobQueue.pauseJob(record);
+            _notice(res.message);
+          },
+          onResumeJob: (record) async {
+            final res = await jobQueue.resumeJob(record);
+            _notice(res.message);
+          },
+          onCancelJob: (record) async {
+            final res = await jobQueue.cancelJob(record);
+            _notice(res.message);
+          },
+          onOpenHistory: () => _switchTab(2),
+        ),
+      );
+    } finally {
+      _liveSheetOpen = false;
+    }
+  }
+
   Future<void> _ippPrint(
     PrinterDevice device, {
     PrintJobOptions options = const PrintJobOptions(),
@@ -672,30 +846,28 @@ class _PrintShellState extends State<PrintShell> {
                     prepared.layoutAppliedInPdf ? false : options.landscape,
               )
             : options;
+    PrintRecord? record;
     try {
       _setBusy(
         true,
         title: 'Sending to Printer...',
         subtitle: 'Submitting "${doc.name}" to ${device.name} over Wi-Fi IPP.',
       );
-      final result = await ipp.printPdf(
-        device,
-        prepared.bytes,
-        doc.name,
+      record = await jobQueue.submitJob(
+        device: device,
+        pdfBytes: prepared.bytes,
+        fileName: doc.name,
         options: ippOptions,
+        pageCount: prepared.pageCount,
       );
-      await _history(
-        doc.name,
-        device.name,
-        'Accepted by printer',
-        'IPP job ID: ${result.jobId ?? 'not provided'} • ${options.summary}.',
-      );
-      _notice('IPP print job accepted by ${device.name}.');
-    } catch (e) {
-      await _history(doc.name, device.name, 'Failed', _errorText(e));
-      _notice(_errorText(e));
     } finally {
       if (mounted) _setBusy(false);
+    }
+    if (!mounted) return;
+    if (record.isFailed) {
+      _notice(UserFriendlyMessage.formatError(record.errorMessage));
+    } else {
+      unawaited(_openLivePrintSheet(initialJobId: record.id));
     }
   }
 
@@ -709,46 +881,32 @@ class _PrintShellState extends State<PrintShell> {
     final connectorOptions = prepared.pageRangeAppliedInPdf
         ? options.copyWith(pageRange: '')
         : options;
+    PrintRecord? record;
     try {
       _setBusy(
         true,
-        title: 'Sending to Windows PC...',
-        subtitle: 'Spooling "${doc.name}" to ${device.name}.',
+        title: options.isScheduledInFuture
+            ? 'Scheduling on Windows...'
+            : 'Sending to Windows PC...',
+        subtitle: options.isScheduledInFuture
+            ? 'Saving "${doc.name}" to ${device.name} schedule.'
+            : 'Spooling "${doc.name}" to ${device.name}.',
       );
-      final effective = await _resolveEffectivePrinter(device);
-      final password = await widget.controller.getPrinterPassword(effective.id);
-      final result = await smb.printPdf(
-        effective,
-        prepared.bytes,
-        doc.name,
-        password: password,
+      record = await jobQueue.submitJob(
+        device: device,
+        pdfBytes: prepared.bytes,
+        fileName: doc.name,
         options: connectorOptions,
+        pageCount: prepared.pageCount,
       );
-      if (result['success'] != true) {
-        throw Exception(result['error'] as String? ?? 'SMB print job failed.');
-      }
-      final bool verified = result['verified'] == true;
-      final jobId = result['jobId'];
-      final recordId = await _history(
-        doc.name,
-        effective.name,
-        verified ? 'Accepted by spooler' : 'Submitted (Unverified)',
-        result['message'] as String? ??
-            (verified
-                ? 'Job #$jobId accepted (${options.summary}); printing in progress.'
-                : 'Submitted to Windows (${options.summary}); spooler job unverified.'),
-      );
-      if (verified && jobId is int && jobId > 0 && effective.useConnector) {
-        unawaited(_trackWindowsJob(recordId, effective, jobId));
-      }
-      _notice(verified
-          ? 'Print job accepted by ${effective.name}.'
-          : 'Print submitted to ${effective.name} (spooler unverified).');
-    } catch (e) {
-      await _history(doc.name, device.name, 'Failed', _errorText(e));
-      _notice(_errorText(e));
     } finally {
       if (mounted) _setBusy(false);
+    }
+    if (!mounted) return;
+    if (record.isFailed) {
+      _notice(UserFriendlyMessage.formatError(record.errorMessage));
+    } else {
+      unawaited(_openLivePrintSheet(initialJobId: record.id));
     }
   }
 
@@ -764,55 +922,41 @@ class _PrintShellState extends State<PrintShell> {
   }
 
   Future<void> _printTestPage(PrinterDevice device) async {
+    PrintRecord? record;
     try {
       _setBusy(
         true,
         title: 'Sending Test Page...',
         subtitle: 'Generating test sheet for ${device.name}.',
       );
-      if (device.isIpp) {
-        final docBytes = await smb.connector.generateTestPage(
-          printerName: device.name,
-          host: device.host,
-          connectionType: 'Direct IPP Network',
-        );
-        final result = await ipp.printPdf(device, docBytes, 'Test Page');
-        await _history(
-          'Test Page',
-          device.name,
-          'Accepted by printer',
-          'IPP job ID: ${result.jobId ?? 'not provided'}',
-        );
-      } else {
-        final effective = await _resolveEffectivePrinter(device);
-        final password = await widget.controller.getPrinterPassword(effective.id);
-        final result = await smb.printTestPage(effective, password: password);
-        if (result['success'] != true) {
-          throw Exception(result['error'] as String? ?? 'Test page print failed.');
-        }
-        final bool verified = result['verified'] == true;
-        final jobId = result['jobId'];
-        final recordId = await _history(
-          'Test Page',
-          effective.name,
-          verified ? 'Accepted by spooler' : 'Submitted (Unverified)',
-          result['message'] as String? ??
-              (verified
-                  ? 'Job #$jobId accepted by Windows spooler for ${effective.name}.'
-                  : 'Test page rendered and submitted via Windows driver; spooler unverified.'),
-        );
-        if (verified && jobId is int && jobId > 0 && effective.useConnector) {
-          unawaited(_trackWindowsJob(recordId, effective, jobId));
-        }
-        _notice(verified
-            ? 'Test page accepted by ${device.name}.'
-            : 'Test page submitted to ${device.name} (spooler unverified).');
-      }
+      final docBytes = await smb.connector.generateTestPage(
+        printerName: device.name,
+        host: device.host,
+        connectionType: device.isIpp
+            ? 'Direct IPP Network'
+            : (device.useConnector
+                ? 'Windows Print Connector (Host Driver)'
+                : 'Windows Shared Printer (SMB 2/3)'),
+      );
+      record = await jobQueue.submitJob(
+        device: device,
+        pdfBytes: docBytes,
+        fileName: 'Test Page',
+        options: const PrintJobOptions(),
+        pageCount: 1,
+      );
     } catch (e) {
-      await _history('Test Page', device.name, 'Failed', _errorText(e));
-      _notice('Test print failed: ${_errorText(e)}');
+      final friendly = UserFriendlyMessage.formatError(_errorText(e));
+      await _history('Test Page', device.name, 'Failed', friendly);
+      _notice('Test print failed: $friendly');
     } finally {
       if (mounted) _setBusy(false);
+    }
+    if (!mounted || record == null) return;
+    if (record.isFailed) {
+      _notice(UserFriendlyMessage.formatError(record.errorMessage));
+    } else {
+      unawaited(_openLivePrintSheet(initialJobId: record.id));
     }
   }
 
@@ -834,18 +978,28 @@ class _PrintShellState extends State<PrintShell> {
     return id;
   }
 
-  void _showPrintOptions() {
+  void _showPrintOptions({PrintJobOptions? initialOptions}) {
     if (selected == null) {
       _notice('Choose a document first.');
       return;
     }
 
+    final ranking = widget.controller.rankPrintersForDocument(
+      options: initialOptions ?? const PrintJobOptions(),
+    );
     AppModal.showGlassBottomSheet<void>(
       context: context,
       builder: (_) => PrintOptionsSheet(
         document: selected!,
         printers: widget.controller.printers,
         defaultPrinterId: widget.controller.defaultPrinterId,
+        initialOptions: initialOptions,
+        presets: widget.controller.presets,
+        printerHealth: widget.controller.printerHealth,
+        printerOnlineStatus: widget.controller.printerOnlineStatus,
+        recommendedPrinterId: ranking.recommendedId,
+        onSavePreset: widget.controller.savePreset,
+        onDeletePreset: widget.controller.deletePreset,
         onPreview: (options) => _preview(options: options, showOverlay: false),
         onSelectSystem: (options) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -859,6 +1013,101 @@ class _PrintShellState extends State<PrintShell> {
         },
       ),
     );
+  }
+
+  Future<void> _handleReprintJob(
+    PrintRecord record, {
+    bool editSettings = false,
+  }) async {
+    final payload = await jobQueue.prepareReprint(record);
+    if (!mounted) return;
+
+    if (payload == null) {
+      final pickAgain = await AppModal.showSmoothDialog<bool>(
+        context: context,
+        builder: (_) => AppConfirmDialog(
+          title: 'File not cached',
+          message:
+              '"${record.fileName}" is no longer stored on this phone. Would you like to pick the file again using the same settings?',
+          confirmLabel: 'Pick File',
+        ),
+      );
+      if (pickAgain == true && mounted) {
+        try {
+          final document = await documents.choose();
+          if (document == null || !mounted) return;
+          setState(() => selected = document);
+          _showPrintOptions(
+            initialOptions: record.options.copyWith(clearScheduledAt: true),
+          );
+        } catch (e) {
+          _notice(UserFriendlyMessage.formatError(_errorText(e)));
+        }
+      }
+      return;
+    }
+
+    if (editSettings) {
+      setState(() {
+        selected = SelectedDocument(
+          name: record.fileName,
+          bytes: payload.pdfBytes,
+        );
+      });
+      _showPrintOptions(initialOptions: payload.options);
+      return;
+    }
+
+    final targetPrinter = widget.controller.getPrinterById(record.printerId) ??
+        widget.controller.printers
+            .where((p) => p.name == record.destination)
+            .firstOrNull;
+    if (targetPrinter == null) {
+      setState(() {
+        selected = SelectedDocument(
+          name: record.fileName,
+          bytes: payload.pdfBytes,
+        );
+      });
+      _notice('Previous printer is no longer saved. Pick a printer to continue.');
+      _showPrintOptions(initialOptions: payload.options);
+      return;
+    }
+
+    final confirmed = await AppModal.showSmoothDialog<bool>(
+      context: context,
+      builder: (_) => AppConfirmDialog(
+        title: 'Reprint document?',
+        message:
+            'Print "${record.fileName}" on "${targetPrinter.name}"?\n\n${payload.options.summary}',
+        confirmLabel: 'Reprint',
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    PrintRecord? updated;
+    _setBusy(
+      true,
+      title: 'Reprinting...',
+      subtitle: 'Sending "${record.fileName}" to ${targetPrinter.name}.',
+    );
+    try {
+      updated = await jobQueue.submitJob(
+        device: targetPrinter,
+        pdfBytes: payload.pdfBytes,
+        fileName: record.fileName,
+        options: payload.options,
+        pageCount: record.pageCount,
+      );
+    } finally {
+      if (mounted) _setBusy(false);
+    }
+    if (!mounted) return;
+    if (updated.isFailed) {
+      _notice(UserFriendlyMessage.formatError(updated.errorMessage));
+    } else {
+      unawaited(_openLivePrintSheet(initialJobId: updated.id));
+    }
   }
 
   Future<void> _scan({bool silent = false}) async {
@@ -880,9 +1129,13 @@ class _PrintShellState extends State<PrintShell> {
         }),
       ]);
 
-      final healed = winResult.isNotEmpty
+      final winHealed = winResult.isNotEmpty
           ? await widget.controller.reconcileDiscoveredHosts(winResult)
           : 0;
+      final ippHealed = ippResult.isNotEmpty
+          ? await widget.controller.reconcileDiscoveredIppPrinters(ippResult)
+          : 0;
+      final healed = winHealed + ippHealed;
       if (healed > 0 && mounted) {
         unawaited(_refreshPrintersStatus());
       }
@@ -893,7 +1146,7 @@ class _PrintShellState extends State<PrintShell> {
         discoveredHosts = winResult;
       });
       if (healed > 0) {
-        _notice('Updated IP address for $healed Windows PC(s) automatically.');
+        _notice('Updated network address for $healed connection(s) automatically.');
       } else if (!silent) {
         if (winResult.isEmpty && ippResult.isEmpty) {
           _notice(connectorError ??
@@ -929,6 +1182,8 @@ class _PrintShellState extends State<PrintShell> {
     try {
       if (device.isIpp) {
         final capability = await ipp.probe(device);
+        final health = capability.toLiveHealth();
+        final capsSummary = capability.toPrinterCapabilities().summaryLine;
         if (!mounted) return;
         await AppModal.showSmoothDialog<void>(
           context: context,
@@ -936,25 +1191,54 @@ class _PrintShellState extends State<PrintShell> {
             title: capability.displayName.isNotEmpty
                 ? capability.displayName
                 : device.name,
-            subtitle: 'IPP Network Diagnostics',
-            icon: Icons.check_circle_rounded,
-            accentColor: AppColors.success,
-            content: AppGlassTile(
+            subtitle: health.hasCriticalFault
+                ? health.primaryAlertMessage
+                : 'IPP Network Diagnostics',
+            icon: health.hasCriticalFault
+                ? Icons.warning_amber_rounded
+                : Icons.check_circle_rounded,
+            accentColor:
+                health.hasCriticalFault ? AppColors.warning : AppColors.success,
+            content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _diagRow('Protocol', 'IPP/1.1'),
-                  _diagRow('Status', capability.state),
-                  _diagRow(
-                    'PDF Support',
-                    capability.acceptsPdf ? 'Supported (Direct)' : 'Not Advertised',
+                  AppGlassTile(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _diagRow('Protocol', 'IPP/1.1'),
+                        _diagRow('Status', '${health.statusLabel}${health.activeJobs > 0 ? ' • ${health.activeJobs} active' : ''}'),
+                        if (capsSummary.isNotEmpty)
+                          _diagRow('Capabilities', capsSummary),
+                        _diagRow(
+                          'PDF Support',
+                          capability.acceptsPdf ? 'Supported (Direct)' : 'Not Advertised',
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Formats: ${capability.supportedFormats.join(', ')}',
+                          style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Formats: ${capability.supportedFormats.join(', ')}',
-                    style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-                  ),
+                  if (health.supplies.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    _buildSupplyDiagTile(health.supplies, colors),
+                  ] else ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Ink & toner levels: Not reported by printer.',
+                      style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
+                    ),
+                  ],
+                  if (health.faultMessages.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _buildFaultBannerTile(health.faultMessages.join(' • '), isDark),
+                  ],
                 ],
               ),
             ),
@@ -1006,6 +1290,21 @@ class _PrintShellState extends State<PrintShell> {
       } else {
         final effective = await _resolveEffectivePrinter(device);
         final result = await smb.testConnection(effective);
+        final liveStatus = effective.useConnector
+            ? await smb.connector.checkStatus(
+                effective.host,
+                effective.connectorPort,
+                printerName: effective.shareName.isNotEmpty
+                    ? effective.shareName
+                    : effective.name,
+                authToken: effective.authToken,
+                secure: effective.connectorSecure,
+                certificateSha256: effective.connectorCertificateSha256,
+              )
+            : null;
+        final health = liveStatus?.liveHealth ??
+            widget.controller.printerHealth[device.id];
+        final caps = health?.capabilities ?? device.capabilities;
         if (!mounted) return;
 
         final lines = result.statusMessage.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
@@ -1017,13 +1316,20 @@ class _PrintShellState extends State<PrintShell> {
           builder: (ctx) => AppGlassDialog(
             title: effective.name,
             subtitle: result.isReachable
-                ? 'Connection Verified'
+                ? (health?.hasCriticalFault == true
+                    ? health!.primaryAlertMessage!
+                    : 'Connection Verified')
                 : 'Connection Failed',
-            icon: result.isReachable
-                ? Icons.check_circle_rounded
-                : Icons.error_outline_rounded,
-            accentColor:
-                result.isReachable ? AppColors.success : AppColors.danger,
+            icon: !result.isReachable
+                ? Icons.error_outline_rounded
+                : (health?.hasCriticalFault == true
+                    ? Icons.warning_amber_rounded
+                    : Icons.check_circle_rounded),
+            accentColor: !result.isReachable
+                ? AppColors.danger
+                : (health?.hasCriticalFault == true
+                    ? AppColors.warning
+                    : AppColors.success),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1046,11 +1352,32 @@ class _PrintShellState extends State<PrintShell> {
                               ? 'Windows Print Connector'
                               : 'Direct SMB2/3 Spooler',
                         ),
+                        if (health != null)
+                          _diagRow(
+                            'Status',
+                            '${health.statusLabel}${health.activeJobs > 0 ? ' • ${health.activeJobs} active' : ''}',
+                          ),
+                        if (caps != null && caps.summaryLine.isNotEmpty)
+                          _diagRow('Capabilities', caps.summaryLine),
                         if (result.dialect != null)
                           _diagRow('Dialect', result.dialect!),
                       ],
                     ),
                   ),
+                  if (health != null && health.supplies.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _buildSupplyDiagTile(health.supplies, colors),
+                  ] else if (device.useConnector) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Ink & toner: ${health?.isNoToner == true ? 'Empty' : (health?.isTonerLow == true ? 'Low' : 'Exact % not reported by USB/GDI driver')}',
+                      style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
+                    ),
+                  ],
+                  if (health?.hasCriticalFault == true) ...[
+                    const SizedBox(height: 8),
+                    _buildFaultBannerTile(health!.primaryAlertMessage!, isDark),
+                  ],
                   const SizedBox(height: 10),
                   AppGlassTile(
                     padding: const EdgeInsets.symmetric(
@@ -1191,6 +1518,103 @@ class _PrintShellState extends State<PrintShell> {
     }
   }
 
+  static Widget _buildSupplyDiagTile(
+    List<SupplyLevel> supplies,
+    ColorScheme colors,
+  ) {
+    return AppGlassTile(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'INK & TONER LEVELS',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.7,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final s in supplies) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  s.levelPercent != null
+                      ? '${s.levelPercent}%'
+                      : (s.stateNote ?? 'Status unknown'),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: s.isEmpty
+                        ? AppColors.danger
+                        : (s.isLow ? AppColors.warning : colors.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+            if (s.levelPercent != null) ...[
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  minHeight: 5,
+                  value: (s.levelPercent!.clamp(0, 100)) / 100.0,
+                  color: s.isEmpty
+                      ? AppColors.danger
+                      : (s.isLow ? AppColors.warning : AppColors.brand),
+                  backgroundColor: colors.outlineVariant.withValues(alpha: 0.25),
+                ),
+              ),
+            ],
+            const SizedBox(height: 6),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static Widget _buildFaultBannerTile(String message, bool isDark) {
+    return AppGlassTile(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      borderRadius: 14,
+      tintColor: AppColors.warning.withValues(alpha: isDark ? 0.16 : 0.10),
+      borderColor: AppColors.warning.withValues(alpha: 0.35),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            color: AppColors.warning,
+            size: 17,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   static Widget _diagRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -1273,13 +1697,18 @@ class _PrintShellState extends State<PrintShell> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const PrinterPulseLoader(size: 86),
-              const SizedBox(height: 18),
-              const Text(
-                'Universal Print',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.3),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: Image.asset(
+                  'assets/logos/nitroq_logo_starting.png',
+                  width: 108,
+                  height: 108,
+                  fit: BoxFit.contain,
+                ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 16),
+              const PrinterPulseLoader(size: 40),
+              const SizedBox(height: 12),
               Text(
                 'Loading saved printers & hosts...',
                 style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
@@ -1295,57 +1724,51 @@ class _PrintShellState extends State<PrintShell> {
       children: [
         Scaffold(
           appBar: AppBar(
-        toolbarHeight: 70,
-        title: Row(
+        toolbarHeight: 72,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [_brand, Color(0xFF5B73FF)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+              padding: isDark
+                  ? const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5)
+                  : EdgeInsets.zero,
+              decoration: isDark
+                  ? BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(10),
+                    )
+                  : null,
+              child: Image.asset(
+                'assets/logos/nitroq_logo_inside.png',
+                height: isDark ? 24 : 28,
+                fit: BoxFit.contain,
+                semanticLabel: 'NitroQ',
+                errorBuilder: (_, __, ___) => const Text(
+                  'NitroQ v2.0',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
                 ),
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: _brand.withValues(alpha: 0.35),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
               ),
-              child: const Icon(Icons.print_rounded, color: Colors.white, size: 22),
             ),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Universal Print v2.0',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: -0.3),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1D2640) : const Color(0xFFEFF4FE),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'IPP • Wi-Fi • Windows SMB',
+                  style: TextStyle(
+                    fontSize: 10,
+                    letterSpacing: 0.2,
+                    fontWeight: FontWeight.w800,
+                    color: _brand,
                   ),
-                  const SizedBox(height: 2),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1D2640) : const Color(0xFFEFF4FE),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Text(
-                        'IPP • Wi-Fi • Windows SMB',
-                        style: TextStyle(fontSize: 10, letterSpacing: 0.2, fontWeight: FontWeight.w800, color: _brand),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -1422,6 +1845,7 @@ class _PrintShellState extends State<PrintShell> {
                       : _editWindowsPrinter(current: p),
                   onPrintTestPage: _printTestPage,
                   onDeletePrinter: _deletePrinter,
+                  onOpenSharedFiles: _openSharedFiles,
                 ),
               1 => PrintersTab(
                   controller: widget.controller,
@@ -1455,7 +1879,26 @@ class _PrintShellState extends State<PrintShell> {
                   },
                   onSaveDiscoveredIpp: _quickSaveDiscoveredIpp,
                 ),
-              2 => HistoryTab(controller: widget.controller),
+              2 => HistoryTab(
+                  controller: widget.controller,
+                  onRefreshJobs: () async {
+                    await jobQueue.syncHostJobs();
+                    await jobQueue.tick();
+                  },
+                  onPauseJob: (record) async {
+                    final res = await jobQueue.pauseJob(record);
+                    _notice(res.message);
+                  },
+                  onResumeJob: (record) async {
+                    final res = await jobQueue.resumeJob(record);
+                    _notice(res.message);
+                  },
+                  onCancelJob: (record) async {
+                    final res = await jobQueue.cancelJob(record);
+                    _notice(res.message);
+                  },
+                  onReprintJob: _handleReprintJob,
+                ),
               _ => SettingsTab(
                   controller: widget.controller,
                   onOpenPrintHosts: _openPrintHosts,
@@ -1464,29 +1907,38 @@ class _PrintShellState extends State<PrintShell> {
           ),
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: _switchTab,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded, color: _brand),
-            label: 'Home',
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LiveQueueMiniBar(
+            controller: widget.controller,
+            onTap: () => _openLivePrintSheet(),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.print_outlined),
-            selectedIcon: Icon(Icons.print_rounded, color: _brand),
-            label: 'Printers',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.history_rounded),
-            selectedIcon: Icon(Icons.history_toggle_off_rounded, color: _brand),
-            label: 'History',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_rounded),
-            selectedIcon: Icon(Icons.tune_rounded, color: _brand),
-            label: 'Settings',
+          NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: _switchTab,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded, color: _brand),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.print_outlined),
+                selectedIcon: Icon(Icons.print_rounded, color: _brand),
+                label: 'Printers',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.history_rounded),
+                selectedIcon: Icon(Icons.history_toggle_off_rounded, color: _brand),
+                label: 'History',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.tune_rounded),
+                selectedIcon: Icon(Icons.tune_rounded, color: _brand),
+                label: 'Settings',
+              ),
+            ],
           ),
         ],
       ),
@@ -1508,7 +1960,13 @@ class _PrintShellState extends State<PrintShell> {
     final authIssues = hosts.where((h) => h.status == HostHealthStatus.unauthorized).toList();
     final errorHosts = hosts.where((h) => h.status == HostHealthStatus.error).toList();
     final defaultPrinter = widget.controller.defaultPrinter;
-    final lastRecord = widget.controller.history.firstOrNull;
+    final printerFaults = <({PrinterDevice printer, PrinterLiveHealth health})>[
+      for (final p in printers)
+        if (widget.controller.printerHealth[p.id]?.hasWarning == true)
+          (printer: p, health: widget.controller.printerHealth[p.id]!),
+    ];
+    final alerts = widget.controller.notifications.take(10).toList();
+    unawaited(widget.controller.markAllNotificationsRead());
 
     AppModal.showGlassBottomSheet<void>(
       context: context,
@@ -1534,9 +1992,58 @@ class _PrintShellState extends State<PrintShell> {
                       style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
                     ),
                   ),
+                  if (alerts.isNotEmpty)
+                    TextButton(
+                      onPressed: () {
+                        widget.controller.clearNotifications();
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Clear'),
+                    ),
                 ],
               ),
               const SizedBox(height: 14),
+              if (printerFaults.isNotEmpty) ...[
+                for (final entry in printerFaults) ...[
+                  _notificationTile(
+                    icon: Icons.warning_amber_rounded,
+                    iconColor: entry.health.hasCriticalFault
+                        ? AppColors.danger
+                        : AppColors.warning,
+                    title: entry.printer.name,
+                    subtitle: entry.health.primaryAlertMessage ??
+                        entry.health.statusLabel,
+                    time: 'Printer Alert',
+                    colors: colors,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ],
+              if (alerts.isNotEmpty) ...[
+                for (final alert in alerts) ...[
+                  _notificationTile(
+                    icon: switch (alert.severity) {
+                      JobAlertSeverity.success => alert.confirmedPrinted
+                          ? Icons.verified_rounded
+                          : Icons.check_circle_rounded,
+                      JobAlertSeverity.warning => Icons.pause_circle_rounded,
+                      JobAlertSeverity.error => Icons.error_outline_rounded,
+                      JobAlertSeverity.info => Icons.print_rounded,
+                    },
+                    iconColor: switch (alert.severity) {
+                      JobAlertSeverity.success => AppColors.success,
+                      JobAlertSeverity.warning => AppColors.warning,
+                      JobAlertSeverity.error => AppColors.danger,
+                      JobAlertSeverity.info => _brand,
+                    },
+                    title: alert.title,
+                    subtitle: alert.body,
+                    time: _formatDate(alert.timestamp),
+                    colors: colors,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ],
               _notificationTile(
                 icon: printers.isNotEmpty
                     ? Icons.print_rounded
@@ -1574,21 +2081,6 @@ class _PrintShellState extends State<PrintShell> {
                     : (hosts.isEmpty ? 'Optional' : '$onlineHosts online'),
                 colors: colors,
               ),
-              if (lastRecord != null) ...[
-                const SizedBox(height: 8),
-                _notificationTile(
-                  icon: lastRecord.status == 'Failed'
-                      ? Icons.error_outline_rounded
-                      : Icons.check_circle_rounded,
-                  iconColor: lastRecord.status == 'Failed'
-                      ? AppColors.danger
-                      : AppColors.success,
-                  title: 'Last Print: ${lastRecord.fileName}',
-                  subtitle: '${lastRecord.destination} • ${lastRecord.status}',
-                  time: _formatDate(lastRecord.date),
-                  colors: colors,
-                ),
-              ],
               const SizedBox(height: 16),
               Row(
                 children: [

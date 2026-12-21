@@ -170,4 +170,30 @@ public class SpoolerTests
         Assert.True(missing.HasError);
         Assert.True(missing.IsTerminal);
     }
+
+    [Fact]
+    public void BuildFaultReasons_DetectsPaperJamOutCoverOpenAndTonerStates()
+    {
+        uint combined = WinSpool.PRINTER_STATUS_PAPER_JAM
+                      | WinSpool.PRINTER_STATUS_PAPER_OUT
+                      | WinSpool.PRINTER_STATUS_DOOR_OPEN
+                      | WinSpool.PRINTER_STATUS_NO_TONER;
+
+        var faults = WindowsPrintService.BuildFaultReasons(combined);
+
+        Assert.Contains(faults, f => f.Contains("Paper jam", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(faults, f => f.Contains("empty", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(faults, f => f.Contains("cover is open", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(faults, f => f.Contains("cartridge is empty", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData("A4 210 x 297 mm", "A4")]
+    [InlineData("US Letter", "Letter")]
+    [InlineData("Legal 8.5 x 14 in", "Legal")]
+    [InlineData("Envelope #10", null)]
+    public void NormalizePaperLabel_NormalizesSupportedSizes(string raw, string? expected)
+    {
+        Assert.Equal(expected, WindowsPrintService.NormalizePaperLabel(raw));
+    }
 }

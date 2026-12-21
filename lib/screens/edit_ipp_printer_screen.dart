@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/printer_device.dart';
+import '../models/printer_health.dart';
 import '../services/app_controller.dart';
 import '../services/ipp_service.dart';
 import '../theme/app_theme.dart';
@@ -27,10 +28,12 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
   final IppService _ipp = IppService();
 
   late final TextEditingController _nameCtrl;
+  late final TextEditingController _groupCtrl;
   late final TextEditingController _hostCtrl;
   late final TextEditingController _portCtrl;
   late final TextEditingController _pathCtrl;
 
+  PrinterCapabilities? _probedCapabilities;
   bool _secure = false;
   bool _testing = false;
   bool _saving = false;
@@ -41,15 +44,18 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
     super.initState();
     final p = widget.current;
     _nameCtrl = TextEditingController(text: p?.name ?? 'Office IPP Printer');
+    _groupCtrl = TextEditingController(text: p?.groupName ?? '');
     _hostCtrl = TextEditingController(text: p?.host ?? '192.168.1.100');
     _portCtrl = TextEditingController(text: (p?.port ?? 631).toString());
     _pathCtrl = TextEditingController(text: p?.path ?? '/ipp/print');
     _secure = p?.secure ?? false;
+    _probedCapabilities = p?.capabilities;
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _groupCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _pathCtrl.dispose();
@@ -91,10 +97,13 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
     try {
       final cap = await _ipp.probe(candidate);
       if (!mounted) return;
+      final caps = cap.toPrinterCapabilities();
+      final summary = caps.summaryLine;
       setState(() {
         _testing = false;
+        _probedCapabilities = caps;
         _testResult =
-            'SUCCESS: Online (${cap.state}) • PDF: ${cap.acceptsPdf ? 'Supported' : 'Not advertised'}';
+            'SUCCESS: Online (${cap.state}) • ${summary.isNotEmpty ? '$summary • ' : ''}PDF: ${cap.acceptsPdf ? 'Supported' : 'Not advertised'}';
       });
     } catch (e) {
       if (!mounted) return;
@@ -118,6 +127,9 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
       path: _pathCtrl.text.trim(),
       secure: _secure,
       isFavorite: widget.current?.isFavorite ?? false,
+      groupName: _groupCtrl.text.trim(),
+      serviceIdentity: widget.current?.serviceIdentity,
+      capabilities: _probedCapabilities ?? widget.current?.capabilities,
       type: PrinterType.ipp,
     );
 
@@ -162,21 +174,56 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Printer display name',
                         hintText: 'e.g. Office Color LaserJet',
-                        prefixIcon: Icon(Icons.print_outlined),
+                        prefixIcon: Icon(Icons.print_outlined, size: 18),
                       ),
                       validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _groupCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Group / location (optional)',
+                        hintText: 'e.g. Office, Home, Accounts',
+                        prefixIcon: Icon(Icons.workspaces_outlined, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final presetGroup in {
+                          ...widget.controller.printerGroups,
+                          'Office',
+                          'Home',
+                          'Accounts',
+                          'Warehouse',
+                        })
+                          ActionChip(
+                            label: Text(
+                              presetGroup,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                setState(() => _groupCtrl.text = presetGroup),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
                     TextFormField(
                       controller: _hostCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Printer IP address or hostname',
                         hintText: 'e.g. 192.168.1.100',
-                        prefixIcon: Icon(Icons.lan_outlined),
+                        prefixIcon: Icon(Icons.lan_outlined, size: 18),
                       ),
                       validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -186,7 +233,7 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                             decoration: const InputDecoration(
                               labelText: 'Port (Default: 631)',
                               hintText: '631',
-                              prefixIcon: Icon(Icons.settings_ethernet_rounded),
+                              prefixIcon: Icon(Icons.settings_ethernet_rounded, size: 18),
                             ),
                             validator: (v) {
                               final p = int.tryParse(v ?? '');
@@ -194,7 +241,7 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                             },
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
                           flex: 2,
                           child: TextFormField(
@@ -202,7 +249,7 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                             decoration: const InputDecoration(
                               labelText: 'Queue path',
                               hintText: '/ipp/print',
-                              prefixIcon: Icon(Icons.alt_route_rounded),
+                              prefixIcon: Icon(Icons.alt_route_rounded, size: 18),
                             ),
                             validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
                           ),

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/print_job_options.dart';
 import '../models/printer_device.dart';
+import '../models/printer_health.dart';
 import '../services/document_service.dart';
 import '../theme/app_theme.dart';
 import 'app_glass_popup.dart';
@@ -9,7 +11,7 @@ import 'app_transitions.dart';
 import 'feature_card.dart';
 
 /// Modal bottom sheet allowing users to configure copies, page range,
-/// paper size, orientation, and scaling before choosing a destination printer.
+/// paper size, orientation, smart presets, and smart printer selection.
 class PrintOptionsSheet extends StatefulWidget {
   const PrintOptionsSheet({
     super.key,
@@ -19,6 +21,13 @@ class PrintOptionsSheet extends StatefulWidget {
     required this.onSelectPrinter,
     this.defaultPrinterId,
     this.onPreview,
+    this.initialOptions,
+    this.presets = const [],
+    this.printerHealth = const {},
+    this.printerOnlineStatus = const {},
+    this.recommendedPrinterId,
+    this.onSavePreset,
+    this.onDeletePreset,
   });
 
   final SelectedDocument document;
@@ -28,6 +37,13 @@ class PrintOptionsSheet extends StatefulWidget {
   final void Function(PrinterDevice printer, PrintJobOptions options)
       onSelectPrinter;
   final Future<String?> Function(PrintJobOptions options)? onPreview;
+  final PrintJobOptions? initialOptions;
+  final List<SmartPrintPreset> presets;
+  final Map<String, PrinterLiveHealth> printerHealth;
+  final Map<String, bool?> printerOnlineStatus;
+  final String? recommendedPrinterId;
+  final Future<void> Function(SmartPrintPreset preset)? onSavePreset;
+  final Future<void> Function(String id)? onDeletePreset;
 
   @override
   State<PrintOptionsSheet> createState() => _PrintOptionsSheetState();
@@ -40,11 +56,37 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   bool _landscape = false;
   PrintScaleMode _scaleMode = PrintScaleMode.fit;
   int _photosPerPage = 1;
+  PrintJobPriority _priority = PrintJobPriority.normal;
+  DateTime? _scheduledAt;
   bool _previewing = false;
   final TextEditingController _rangeController = TextEditingController();
   final FocusNode _rangeFocus = FocusNode();
   final ValueNotifier<String?> _rangeError = ValueNotifier<String?>(null);
   final ValueNotifier<String?> _actionError = ValueNotifier<String?>(null);
+  late List<SmartPrintPreset> _presets;
+  String? _activePresetId;
+
+  @override
+  void initState() {
+    super.initState();
+    _presets = List.of(widget.presets);
+    final init = widget.initialOptions;
+    if (init != null) {
+      _copies = init.copies;
+      _paperSize = init.paperSize;
+      _landscape = init.landscape;
+      _scaleMode = init.scaleMode;
+      _photosPerPage = init.photosPerPage;
+      _priority = init.priority;
+      _scheduledAt = init.scheduledAt;
+      if (!init.isAllPages) {
+        _customPages = true;
+        _rangeController.text = init.normalizedPageRange.isNotEmpty
+            ? init.normalizedPageRange
+            : init.pageRange;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -62,6 +104,11 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   }
 
   PrintJobOptions? _buildValidatedOptions() {
+    if (_scheduledAt != null && !_scheduledAt!.isAfter(DateTime.now())) {
+      _actionError.value = 'Scheduled time must be in the future.';
+      return null;
+    }
+
     if (_customPages) {
       final raw = _rangeController.text.trim();
       final parsed = PrintJobOptions.parsePageRange(raw);
@@ -77,6 +124,8 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
         landscape: _landscape,
         scaleMode: _scaleMode,
         photosPerPage: widget.document.isPhotoBatch ? _photosPerPage : 1,
+        priority: _priority,
+        scheduledAt: _scheduledAt,
       );
     }
 
@@ -87,10 +136,58 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
       landscape: _landscape,
       scaleMode: _scaleMode,
       photosPerPage: widget.document.isPhotoBatch ? _photosPerPage : 1,
+      priority: _priority,
+      scheduledAt: _scheduledAt,
     );
   }
 
+  Future<void> _pickScheduleDateTime() async {
+    _clearActionError();
+    final now = DateTime.now();
+    final initialDate = (_scheduledAt != null && _scheduledAt!.isAfter(now))
+        ? _scheduledAt!
+        : now.add(const Duration(minutes: 15));
+
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 30)),
+    );
+    if (pickedDate == null || !mounted) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initialDate),
+    );
+    if (pickedTime == null || !mounted) return;
+
+    final chosen = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime.hour,
+      pickedTime.minute,
+    );
+    if (!chosen.isAfter(DateTime.now())) {
+      _actionError.value = 'Please choose a future date and time.';
+      return;
+    }
+    setState(() => _scheduledAt = chosen);
+  }
+
+  String _formatSchedule(DateTime dt) {
+    final l = dt.toLocal();
+    String p(int n) => n.toString().padLeft(2, '0');
+    return '${p(l.day)}/${p(l.month)} ${p(l.hour)}:${p(l.minute)}';
+  }
+
   void _pickSystem() {
+    if (_scheduledAt != null) {
+      _actionError.value =
+          'Background scheduled printing requires a paired Windows Host printer.';
+      return;
+    }
     final opts = _buildValidatedOptions();
     if (opts == null) return;
     Navigator.pop(context);
@@ -98,10 +195,161 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   }
 
   void _pickPrinter(PrinterDevice printer) {
+    if (_scheduledAt != null && (printer.isIpp || !printer.useConnector)) {
+      _actionError.value =
+          'Scheduled printing is supported on Windows Agent printers only.';
+      return;
+    }
     final opts = _buildValidatedOptions();
     if (opts == null) return;
     Navigator.pop(context);
     widget.onSelectPrinter(printer, opts);
+  }
+
+  void _applyPreset(SmartPrintPreset preset) {
+    _clearActionError();
+    final parsed = PrintJobOptions.fromJson(preset.optionsJson);
+    setState(() {
+      _activePresetId = preset.id;
+      _copies = parsed.copies;
+      _paperSize = parsed.paperSize;
+      _landscape = parsed.landscape;
+      _scaleMode = parsed.scaleMode;
+      _photosPerPage = parsed.photosPerPage;
+      _priority = parsed.priority;
+      _scheduledAt = null;
+      if (parsed.isAllPages) {
+        _customPages = false;
+        _rangeController.clear();
+      } else {
+        _customPages = true;
+        _rangeController.text = parsed.pageRange;
+      }
+      _rangeError.value = null;
+    });
+  }
+
+  Future<void> _promptSavePreset() async {
+    final opts = _buildValidatedOptions();
+    if (opts == null || widget.onSavePreset == null) return;
+    final ctrl = TextEditingController(
+      text: '${opts.paperSize.label} ${opts.landscape ? 'Landscape' : 'Portrait'}',
+    );
+    final name = await AppModal.showSmoothDialog<String>(
+      context: context,
+      builder: (ctx) => AppGlassDialog(
+        title: 'Save Print Preset',
+        subtitle: opts.summary,
+        icon: Icons.bookmark_add_rounded,
+        accentColor: AppColors.brand,
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Preset name',
+            hintText: 'e.g. Office A4 Duplex',
+          ),
+        ),
+        actions: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: () {
+                  final val = ctrl.text.trim();
+                  if (val.isNotEmpty) Navigator.pop(ctx, val);
+                },
+                child: const Text('Save Preset'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    unawaited(Future<void>.delayed(const Duration(milliseconds: 250), ctrl.dispose));
+    if (name == null || name.isEmpty || !mounted) return;
+    final preset = SmartPrintPreset(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: name,
+      optionsJson: opts.copyWith(clearScheduledAt: true).toJson(),
+    );
+    await widget.onSavePreset!(preset);
+    if (!mounted) return;
+    setState(() {
+      _presets = [preset, ..._presets.where((p) => p.id != preset.id)];
+      _activePresetId = preset.id;
+    });
+  }
+
+  Future<void> _deletePreset(SmartPrintPreset preset) async {
+    if (widget.onDeletePreset == null) return;
+    await widget.onDeletePreset!(preset.id);
+    if (!mounted) return;
+    setState(() {
+      _presets.removeWhere((p) => p.id == preset.id);
+      if (_activePresetId == preset.id) _activePresetId = null;
+    });
+  }
+
+  ({List<PrinterDevice> ranked, String? recommendedId}) _rankDestinations() {
+    if (widget.printers.isEmpty) {
+      return (ranked: const [], recommendedId: null);
+    }
+    int scoreFor(PrinterDevice p) {
+      final online = widget.printerOnlineStatus[p.id];
+      final health = widget.printerHealth[p.id];
+      var score = 0;
+      if (online == true) {
+        score += 100;
+      } else if (online == null) {
+        score += 40;
+      } else {
+        score -= 100;
+      }
+      if (health != null) {
+        if (health.hasCriticalFault) score -= 120;
+        if (health.isTonerLow) score -= 10;
+        score -= health.activeJobs.clamp(0, 10) * 4;
+      }
+      if (_scheduledAt != null && (p.isIpp || !p.useConnector)) {
+        score -= 150;
+      }
+      if (p.id == widget.defaultPrinterId) score += 35;
+      if (p.isFavorite) score += 25;
+      final caps = health?.capabilities ?? p.capabilities;
+      if (caps != null) {
+        if (p.isIpp && !caps.acceptsPdf) score -= 60;
+        if (caps.supportedPaperSizes.contains(_paperSize.label)) score += 15;
+      }
+      return score;
+    }
+
+    final ranked = [...widget.printers]
+      ..sort((a, b) => scoreFor(b).compareTo(scoreFor(a)));
+    final top = ranked.first;
+    final topHealth = widget.printerHealth[top.id];
+    final topOnline = widget.printerOnlineStatus[top.id] != false;
+    final topSchedOk =
+        _scheduledAt == null || (!top.isIpp && top.useConnector);
+    final recId = (topOnline &&
+            topSchedOk &&
+            !(topHealth?.hasCriticalFault ?? false))
+        ? (widget.recommendedPrinterId != null &&
+                ranked.any((p) => p.id == widget.recommendedPrinterId) &&
+                scoreFor(ranked.firstWhere((p) => p.id == widget.recommendedPrinterId)) >=
+                    scoreFor(top)
+            ? widget.recommendedPrinterId
+            : top.id)
+        : null;
+    return (ranked: ranked, recommendedId: recId);
   }
 
   Future<void> _handlePreview() async {
@@ -317,6 +565,85 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                 ),
               ),
               const SizedBox(height: 16),
+              if (widget.onSavePreset != null || _presets.isNotEmpty) ...[
+                Row(
+                  children: [
+                    Text(
+                      'SMART PRESETS',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11,
+                        letterSpacing: 1.2,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (widget.onSavePreset != null)
+                      TextButton.icon(
+                        onPressed: _promptSavePreset,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        icon: const Icon(Icons.bookmark_add_outlined, size: 15),
+                        label: const Text(
+                          'Save Preset',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (_presets.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 36,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _presets.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, i) {
+                        final preset = _presets[i];
+                        final active = _activePresetId == preset.id;
+                        return InputChip(
+                          selected: active,
+                          showCheckmark: false,
+                          avatar: Icon(
+                            Icons.auto_fix_high_rounded,
+                            size: 14,
+                            color: active ? Colors.white : brand,
+                          ),
+                          label: Text(
+                            preset.name,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: active ? Colors.white : null,
+                            ),
+                          ),
+                          selectedColor: brand,
+                          deleteIcon: widget.onDeletePreset != null
+                              ? Icon(
+                                  Icons.close_rounded,
+                                  size: 14,
+                                  color: active
+                                      ? Colors.white
+                                      : colors.onSurfaceVariant,
+                                )
+                              : null,
+                          onDeleted: widget.onDeletePreset != null
+                              ? () => _deletePreset(preset)
+                              : null,
+                          onPressed: () => _applyPreset(preset),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+              ],
               Text(
                 'PRINT SETTINGS',
                 style: TextStyle(
@@ -554,6 +881,66 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                             )
                           : const SizedBox.shrink(),
                     ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Priority',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        for (final prio in PrintJobPriority.values)
+                          _chip(
+                            label: prio.label,
+                            selected: _priority == prio,
+                            onTap: () {
+                              _clearActionError();
+                              setState(() => _priority = prio);
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Schedule',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        _chip(
+                          label: 'Print now',
+                          icon: Icons.bolt_rounded,
+                          selected: _scheduledAt == null,
+                          onTap: () {
+                            _clearActionError();
+                            setState(() => _scheduledAt = null);
+                          },
+                        ),
+                        _chip(
+                          label: _scheduledAt == null
+                              ? 'Schedule time'
+                              : _formatSchedule(_scheduledAt!),
+                          icon: Icons.schedule_rounded,
+                          selected: _scheduledAt != null,
+                          onTap: _pickScheduleDateTime,
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -618,25 +1005,79 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
               ),
               const SizedBox(height: 10),
               if (widget.printers.isNotEmpty) ...[
-                for (final printer in [
-                  ...widget.printers.where((p) => p.id == widget.defaultPrinterId),
-                  ...widget.printers.where((p) => p.id != widget.defaultPrinterId),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: FeatureCard(
-                      icon: printer.isIpp
-                          ? Icons.print_rounded
-                          : Icons.desktop_windows_rounded,
-                      title: printer.name,
-                      subtitle:
-                          '${printer.id == widget.defaultPrinterId ? 'Default • ' : ''}${printer.isIpp ? '${printer.host}:${printer.port} • IPP PDF' : '${printer.host} • ${printer.useConnector ? 'Windows Agent' : 'SMB Spooler'}'}',
-                      tint: printer.id == widget.defaultPrinterId
-                          ? const Color(0xFF10B981)
-                          : (printer.isIpp ? brand : const Color(0xFF0078D4)),
-                      onTap: () => _pickPrinter(printer),
-                    ),
-                  ),
+                ...() {
+                  final result = _rankDestinations();
+                  final recId = result.recommendedId;
+                  return [
+                    for (final printer in result.ranked)
+                      () {
+                        final health = widget.printerHealth[printer.id];
+                        final isOnline = widget.printerOnlineStatus[printer.id];
+                        final caps = health?.capabilities ?? printer.capabilities;
+                        final supportsSchedule = _scheduledAt == null ||
+                            (!printer.isIpp && printer.useConnector);
+                        final paperSupported = caps == null ||
+                            caps.supportedPaperSizes.isEmpty ||
+                            caps.supportedPaperSizes.contains(_paperSize.label);
+                        final isRec = printer.id == recId;
+                        final hasCriticalFault =
+                            health?.hasCriticalFault == true;
+                        final dimCard = !supportsSchedule ||
+                            isOnline == false ||
+                            hasCriticalFault;
+
+                        final badges = <String>[
+                          if (printer.id == widget.defaultPrinterId) 'Default',
+                          if (isRec) 'Recommended',
+                          if (printer.isFavorite && !isRec) 'Favorite',
+                          if (hasCriticalFault)
+                            health!.primaryAlertMessage!
+                          else if (isOnline == false)
+                            'Offline'
+                          else if (health != null && health.activeJobs > 0)
+                            '${health.activeJobs} active',
+                          if (!paperSupported)
+                            '${_paperSize.label} not listed by driver',
+                        ];
+
+                        final baseSubtitle = printer.isIpp
+                            ? '${printer.host}:${printer.port} • ${caps?.acceptsPdf == false ? 'PDF not advertised' : 'IPP PDF'}'
+                            : '${printer.host} • ${printer.useConnector ? 'Windows Agent' : 'SMB Spooler'}';
+
+                        final subtitle = !supportsSchedule
+                            ? 'Scheduled jobs require Windows Agent'
+                            : (badges.isEmpty
+                                ? baseSubtitle
+                                : '${badges.join(' • ')} • $baseSubtitle');
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Opacity(
+                            opacity: dimCard ? 0.58 : 1.0,
+                            child: FeatureCard(
+                              icon: hasCriticalFault
+                                  ? Icons.warning_amber_rounded
+                                  : (isRec
+                                      ? Icons.auto_awesome_rounded
+                                      : (printer.isIpp
+                                          ? Icons.print_rounded
+                                          : Icons.desktop_windows_rounded)),
+                              title: printer.name,
+                              subtitle: subtitle,
+                              tint: hasCriticalFault
+                                  ? AppColors.warning
+                                  : (isRec || printer.id == widget.defaultPrinterId
+                                      ? AppColors.success
+                                      : (printer.isIpp
+                                          ? brand
+                                          : AppColors.windowsBlue)),
+                              onTap: () => _pickPrinter(printer),
+                            ),
+                          ),
+                        );
+                      }(),
+                  ];
+                }(),
               ] else
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -648,12 +1089,17 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                     ),
                   ),
                 ),
-              FeatureCard(
-                icon: Icons.phone_android_rounded,
-                title: 'Android print service',
-                subtitle: 'System print spooler',
-                onTap: _pickSystem,
-                tint: const Color(0xFF64748B),
+              Opacity(
+                opacity: _scheduledAt == null ? 1.0 : 0.45,
+                child: FeatureCard(
+                  icon: Icons.phone_android_rounded,
+                  title: 'Android print service',
+                  subtitle: _scheduledAt == null
+                      ? 'System print spooler'
+                      : 'Immediate print only',
+                  onTap: _pickSystem,
+                  tint: const Color(0xFF64748B),
+                ),
               ),
             ],
           ),

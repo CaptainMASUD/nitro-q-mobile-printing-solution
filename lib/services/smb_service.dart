@@ -282,6 +282,11 @@ class SmbService {
     String jobName, {
     String? password,
     PrintJobOptions options = const PrintJobOptions(),
+    String? clientJobId,
+    int maxRetries = 0,
+    int retryIntervalSec = 15,
+    int totalPages = 0,
+    bool asyncQueue = false,
   }) async {
     if (pdfBytes.isEmpty) throw ArgumentError('PDF data cannot be empty');
 
@@ -293,6 +298,11 @@ class SmbService {
         jobName,
         authToken: printer.authToken,
         options: options,
+        clientJobId: clientJobId,
+        maxRetries: maxRetries,
+        retryIntervalSec: retryIntervalSec,
+        totalPages: totalPages,
+        asyncQueue: asyncQueue,
       );
     }
 
@@ -347,6 +357,6 @@ class SmbService {
           : 'Windows Shared Printer (SMB 2/3)',
     );
 
-    return await printPdf(printer, pdfBytes, 'Universal Print Test Page', password: password);
+    return await printPdf(printer, pdfBytes, 'NitroQ Test Page', password: password);
   }
 }

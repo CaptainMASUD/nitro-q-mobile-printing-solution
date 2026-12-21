@@ -43,6 +43,7 @@ class DiscoveryService {
                 path: '/ipp/print', // May need to be edited to printer's IPP resource path.
                 secure: type.startsWith('_ipps'),
                 isDiscovered: true,
+                serviceIdentity: srv.target,
               );
               found['${item.host}:${item.port}:${item.secure}'] = item;
             } on TimeoutException {

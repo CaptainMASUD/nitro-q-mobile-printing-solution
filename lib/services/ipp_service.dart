@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import '../models/print_job_options.dart';
 import '../models/printer_device.dart';
+import '../models/printer_health.dart';
 
 /// A minimal, standards-based IPP/1.1 implementation.
 ///
@@ -11,6 +12,10 @@ import '../models/printer_device.dart';
 class IppService {
   static const int _getPrinterAttributes = 0x000B;
   static const int _printJob = 0x0002;
+  static const int _cancelJob = 0x0008;
+  static const int _getJobAttributes = 0x0009;
+  static const int _holdJob = 0x000C;
+  static const int _releaseJob = 0x000D;
   static const int _operationAttributes = 0x01;
   static const int _jobAttributes = 0x02;
   static const int _endOfAttributes = 0x03;
@@ -19,6 +24,7 @@ class IppService {
     required int operation,
     required Uri printerUri,
     required int requestId,
+    int? jobId,
     String? documentFormat,
     String? jobName,
     List<String> requestedAttributes = const [],
@@ -33,13 +39,16 @@ class IppService {
     _attribute(b, 0x47, 'attributes-charset', 'utf-8');
     _attribute(b, 0x48, 'attributes-natural-language', 'en');
     _attribute(b, 0x45, 'printer-uri', printerUri.toString());
+    if (jobId != null) {
+      _intAttribute(b, 0x21, 'job-id', jobId);
+    }
     if (documentFormat != null) {
       _attribute(b, 0x49, 'document-format', documentFormat);
     }
     if (jobName != null) {
       _attribute(b, 0x42, 'job-name', jobName);
     }
-    if (document != null) {
+    if (document != null || jobId != null) {
       _attribute(b, 0x42, 'requesting-user-name', 'universal-print');
     }
     for (var i = 0; i < requestedAttributes.length; i++) {
@@ -151,13 +160,21 @@ class IppService {
       if (pos + valueLen > data.length) break;
       if (name.isNotEmpty) {
         final bytes = data.sublist(pos, pos + valueLen);
-        final value = tag == 0x21 && bytes.length == 4
-            ? ((bytes[0] << 24) |
-                    (bytes[1] << 16) |
-                    (bytes[2] << 8) |
-                    bytes[3])
-                .toString()
-            : String.fromCharCodes(bytes);
+        String value;
+        if ((tag == 0x21 || tag == 0x23) && bytes.length == 4) {
+          final rawInt = (bytes[0] << 24) |
+              (bytes[1] << 16) |
+              (bytes[2] << 8) |
+              bytes[3];
+          final signed = (rawInt & 0x80000000) != 0
+              ? rawInt - 0x100000000
+              : rawInt;
+          value = signed.toString();
+        } else if (tag == 0x22 && bytes.length == 1) {
+          value = bytes[0] != 0 ? 'true' : 'false';
+        } else {
+          value = String.fromCharCodes(bytes);
+        }
         values.putIfAbsent(name, () => []).add(value);
       }
       pos += valueLen;
@@ -212,6 +229,16 @@ class IppService {
           'printer-state',
           'document-format-supported',
           'printer-state-reasons',
+          'operations-supported',
+          'color-supported',
+          'sides-supported',
+          'media-supported',
+          'queued-job-count',
+          'marker-names',
+          'marker-levels',
+          'marker-high-levels',
+          'marker-colors',
+          'marker-types',
         ],
       ),
     );
@@ -219,11 +246,132 @@ class IppService {
       throw Exception('Printer returned IPP error 0x${reply.status.toRadixString(16)}');
     }
     final formats = reply.attributes['document-format-supported'] ?? [];
+    final opsRaw = reply.attributes['operations-supported'] ?? const [];
+    final ops = <int>{};
+    for (final item in opsRaw) {
+      final parsed = int.tryParse(item);
+      if (parsed != null) ops.add(parsed);
+    }
+    final rawState = reply.attributes['printer-state']?.firstOrNull ?? 'unknown';
+    final stateLabel = switch (rawState) {
+      '3' => 'idle',
+      '4' => 'processing',
+      '5' => 'stopped',
+      _ => rawState,
+    };
+
+    final colorRaw = reply.attributes['color-supported']?.firstOrNull;
+    final supportsColor = colorRaw == null ? null : colorRaw == 'true';
+
+    final sides = reply.attributes['sides-supported'] ?? const [];
+    final bool? supportsDuplex = sides.isEmpty
+        ? null
+        : sides.any((s) => s.toLowerCase().contains('two-sided'));
+
+    final mediaRaw = reply.attributes['media-supported'] ?? const [];
+    final papers = <String>[];
+    final seenPaper = <String>{};
+    for (final m in mediaRaw) {
+      final l = m.toLowerCase();
+      if ((l.contains('a4') || l == 'iso_a4_210x297mm') && seenPaper.add('A4')) {
+        papers.add('A4');
+      } else if ((l.contains('letter') || l == 'na_letter_8.5x11in') &&
+          seenPaper.add('Letter')) {
+        papers.add('Letter');
+      } else if ((l.contains('legal') || l == 'na_legal_8.5x14in') &&
+          seenPaper.add('Legal')) {
+        papers.add('Legal');
+      }
+    }
+
+    final reasons = reply.attributes['printer-state-reasons'] ?? const [];
+    final reasonStr = reasons.join(',').toLowerCase();
+    final hasJam = reasonStr.contains('media-jam') || reasonStr.contains('jam');
+    final isPaperOut =
+        reasonStr.contains('media-empty') || reasonStr.contains('media-needed');
+    final isDoorOpen =
+        reasonStr.contains('cover-open') ||
+        reasonStr.contains('door-open') ||
+        reasonStr.contains('interlock-open');
+    final isTonerLow =
+        reasonStr.contains('toner-low') ||
+        reasonStr.contains('marker-supply-low') ||
+        reasonStr.contains('ink-low');
+    final isNoToner =
+        reasonStr.contains('toner-empty') ||
+        reasonStr.contains('marker-supply-empty') ||
+        reasonStr.contains('ink-empty');
+
+    final markerNames = reply.attributes['marker-names'] ?? const [];
+    final markerLevels = reply.attributes['marker-levels'] ?? const [];
+    final markerHighs = reply.attributes['marker-high-levels'] ?? const [];
+    final markerColors = reply.attributes['marker-colors'] ?? const [];
+    final markerTypes = reply.attributes['marker-types'] ?? const [];
+
+    final supplies = <SupplyLevel>[];
+    final count = [
+      markerNames.length,
+      markerLevels.length,
+    ].reduce((a, b) => a > b ? a : b);
+    for (var i = 0; i < count; i++) {
+      final name = i < markerNames.length && markerNames[i].trim().isNotEmpty
+          ? markerNames[i].trim()
+          : 'Cartridge ${i + 1}';
+      final rawLevel = i < markerLevels.length ? int.tryParse(markerLevels[i]) : null;
+      final high = i < markerHighs.length ? int.tryParse(markerHighs[i]) : null;
+      int? pct;
+      String? note;
+      if (rawLevel != null && rawLevel >= 0) {
+        if (high != null && high > 0 && high != 100) {
+          pct = ((rawLevel * 100) / high).round().clamp(0, 100);
+        } else {
+          pct = rawLevel.clamp(0, 100);
+        }
+        if (pct == 0) {
+          note = 'Empty';
+        } else if (pct <= 15) {
+          note = 'Low';
+        }
+      } else if (rawLevel == -3) {
+        note = 'OK';
+      }
+      supplies.add(SupplyLevel(
+        name: name,
+        type: i < markerTypes.length ? markerTypes[i] : 'supply',
+        levelPercent: pct,
+        colorHex: i < markerColors.length ? markerColors[i] : null,
+        stateNote: note,
+      ));
+    }
+
+    if (supplies.isEmpty && (isNoToner || isTonerLow)) {
+      supplies.add(SupplyLevel(
+        name: 'Ink / Toner',
+        type: 'toner',
+        stateNote: isNoToner ? 'Empty' : 'Low',
+      ));
+    }
+
+    final queuedCount =
+        int.tryParse(reply.attributes['queued-job-count']?.firstOrNull ?? '') ?? 0;
+
     return PrinterCapability(
       displayName: reply.attributes['printer-name']?.firstOrNull ?? printer.name,
       acceptsPdf: formats.contains('application/pdf'),
       supportedFormats: formats,
-      state: reply.attributes['printer-state']?.firstOrNull ?? 'unknown',
+      state: stateLabel,
+      supportedOperations: ops,
+      supportsColor: supportsColor,
+      supportsDuplex: supportsDuplex,
+      supportedPaperSizes: papers,
+      stateReasons: reasons,
+      supplies: supplies,
+      queuedJobCount: queuedCount,
+      hasPaperJam: hasJam,
+      isPaperOut: isPaperOut,
+      isDoorOpen: isDoorOpen,
+      isTonerLow: isTonerLow,
+      isNoToner: isNoToner,
     );
   }
 
@@ -258,6 +406,114 @@ class IppService {
     }
     return response;
   }
+
+  Future<IppJobStatus?> getJobStatus(
+    PrinterDevice printer,
+    int jobId, {
+    PrinterCapability? capability,
+  }) async {
+    if (jobId <= 0) return null;
+    try {
+      final reply = await _request(
+        printer,
+        buildRequest(
+          operation: _getJobAttributes,
+          printerUri: printer.uri,
+          requestId: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
+          jobId: jobId,
+          requestedAttributes: const [
+            'job-id',
+            'job-state',
+            'job-state-reasons',
+            'job-impressions-completed',
+            'job-impressions',
+          ],
+        ),
+      );
+      if (!reply.isSuccessful) {
+        return null;
+      }
+      final rawState = int.tryParse(reply.attributes['job-state']?.firstOrNull ?? '') ?? 0;
+      final pagesCompleted =
+          int.tryParse(reply.attributes['job-impressions-completed']?.firstOrNull ?? '') ?? 0;
+      final impressions =
+          int.tryParse(reply.attributes['job-impressions']?.firstOrNull ?? '') ?? 0;
+      final reasons =
+          (reply.attributes['job-state-reasons'] ?? const []).join(', ');
+
+      final status = switch (rawState) {
+        3 => 'Queued',
+        4 => 'Paused',
+        5 => 'Printing',
+        6 => 'Paused',
+        7 => 'Cancelled',
+        8 => 'Failed',
+        9 => 'Completed',
+        _ => 'Processing',
+      };
+      final isTerminal = rawState >= 7 && rawState <= 9;
+      final isPaused = rawState == 4 || rawState == 6;
+      final canPause = !isTerminal && !isPaused && (capability?.canHoldJob ?? false);
+      final canResume = !isTerminal && isPaused && (capability?.canReleaseJob ?? false);
+      final canCancel = !isTerminal && (capability?.canCancelJob ?? false);
+
+      return IppJobStatus(
+        jobId: jobId,
+        status: status,
+        jobStateCode: rawState,
+        pagesPrinted: pagesCompleted,
+        totalPages: impressions,
+        confirmedPrinted: rawState == 9,
+        isTerminal: isTerminal,
+        hasError: rawState == 8,
+        reasons: reasons,
+        canPause: canPause,
+        canResume: canResume,
+        canCancel: canCancel,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> cancelJob(PrinterDevice printer, int jobId) async {
+    final reply = await _request(
+      printer,
+      buildRequest(
+        operation: _cancelJob,
+        printerUri: printer.uri,
+        requestId: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
+        jobId: jobId,
+      ),
+    );
+    return reply.isSuccessful;
+  }
+
+  Future<bool> holdJob(PrinterDevice printer, int jobId) async {
+    final reply = await _request(
+      printer,
+      buildRequest(
+        operation: _holdJob,
+        printerUri: printer.uri,
+        requestId: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
+        jobId: jobId,
+      ),
+    );
+    return reply.isSuccessful;
+  }
+
+  Future<bool> releaseJob(PrinterDevice printer, int jobId) async {
+    final reply = await _request(
+      printer,
+      buildRequest(
+        operation: _releaseJob,
+        printerUri: printer.uri,
+        requestId: DateTime.now().millisecondsSinceEpoch & 0x7fffffff,
+        jobId: jobId,
+      ),
+    );
+    return reply.isSuccessful;
+  }
 }
 
 class IppReply {
@@ -275,15 +531,123 @@ class IppReply {
   String? get jobId => attributes['job-id']?.firstOrNull;
 }
 
+class IppJobStatus {
+  const IppJobStatus({
+    required this.jobId,
+    required this.status,
+    required this.jobStateCode,
+    this.pagesPrinted = 0,
+    this.totalPages = 0,
+    this.confirmedPrinted = false,
+    this.isTerminal = false,
+    this.hasError = false,
+    this.reasons = '',
+    this.canPause = false,
+    this.canResume = false,
+    this.canCancel = false,
+  });
+
+  final int jobId;
+  final String status;
+  final int jobStateCode;
+  final int pagesPrinted;
+  final int totalPages;
+  final bool confirmedPrinted;
+  final bool isTerminal;
+  final bool hasError;
+  final String reasons;
+  final bool canPause;
+  final bool canResume;
+  final bool canCancel;
+}
+
 class PrinterCapability {
   const PrinterCapability({
     required this.displayName,
     required this.acceptsPdf,
     required this.supportedFormats,
     required this.state,
+    this.supportedOperations = const {},
+    this.supportsColor,
+    this.supportsDuplex,
+    this.supportedPaperSizes = const [],
+    this.stateReasons = const [],
+    this.supplies = const [],
+    this.queuedJobCount = 0,
+    this.hasPaperJam = false,
+    this.isPaperOut = false,
+    this.isDoorOpen = false,
+    this.isTonerLow = false,
+    this.isNoToner = false,
   });
+
   final String displayName;
   final bool acceptsPdf;
   final List<String> supportedFormats;
   final String state;
+  final Set<int> supportedOperations;
+  final bool? supportsColor;
+  final bool? supportsDuplex;
+  final List<String> supportedPaperSizes;
+  final List<String> stateReasons;
+  final List<SupplyLevel> supplies;
+  final int queuedJobCount;
+  final bool hasPaperJam;
+  final bool isPaperOut;
+  final bool isDoorOpen;
+  final bool isTonerLow;
+  final bool isNoToner;
+
+  bool get canCancelJob => supportedOperations.contains(0x0008);
+  bool get canQueryJob => supportedOperations.contains(0x0009);
+  bool get canHoldJob => supportedOperations.contains(0x000C);
+  bool get canReleaseJob => supportedOperations.contains(0x000D);
+
+  PrinterCapabilities toPrinterCapabilities() => PrinterCapabilities(
+        supportsColor: supportsColor,
+        supportsDuplex: supportsDuplex,
+        supportedPaperSizes: supportedPaperSizes,
+        acceptsPdf: acceptsPdf,
+        canPauseJob: canHoldJob,
+        canResumeJob: canReleaseJob,
+        canCancelJob: canCancelJob,
+        detectedAt: DateTime.now(),
+      );
+
+  PrinterLiveHealth toLiveHealth() {
+    final faults = <String>[
+      if (hasPaperJam) 'Paper jam detected on printer',
+      if (isPaperOut) 'Paper tray is empty',
+      if (isDoorOpen) 'Printer cover is open',
+      if (isNoToner) 'Toner or ink cartridge is empty',
+      if (isTonerLow && !isNoToner) 'Toner or ink is running low',
+    ];
+    final stopped = state.toLowerCase().contains('stopped') ||
+        state.toLowerCase().contains('offline');
+    final statusLabel = hasPaperJam
+        ? 'Paper Jam'
+        : (isPaperOut
+            ? 'Paper Empty'
+            : (isDoorOpen
+                ? 'Door Open'
+                : (stopped
+                    ? 'Offline'
+                    : (state.toLowerCase().contains('processing')
+                        ? 'Printing'
+                        : 'Ready'))));
+    return PrinterLiveHealth(
+      isOnline: !stopped && !hasPaperJam && !isPaperOut,
+      statusLabel: statusLabel,
+      activeJobs: queuedJobCount,
+      hasPaperJam: hasPaperJam,
+      isPaperOut: isPaperOut,
+      isDoorOpen: isDoorOpen,
+      isTonerLow: isTonerLow,
+      isNoToner: isNoToner,
+      supplies: supplies,
+      faultMessages: faults,
+      capabilities: toPrinterCapabilities(),
+      lastChecked: DateTime.now(),
+    );
+  }
 }

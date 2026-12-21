@@ -83,19 +83,25 @@ class HostPairingHelper {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const PrinterPulseLoader(
+                PrinterPulseLoader(
                   size: 76,
-                  icon: Icons.qr_code_scanner_rounded,
+                  icon: payload.isSecureFileQr
+                      ? Icons.verified_user_rounded
+                      : Icons.qr_code_scanner_rounded,
                 ),
                 const SizedBox(height: 18),
-                const Text(
-                  'Connecting to Windows PC...',
+                Text(
+                  payload.isSecureFileQr
+                      ? 'Authorizing Secure File Access...'
+                      : 'Connecting to Windows PC...',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Pairing securely with ${payload.host}:${payload.port}',
+                  payload.isSecureFileQr
+                      ? 'Verifying single-use 60s token with ${payload.host}:${payload.port}'
+                      : 'Pairing securely with ${payload.host}:${payload.port}',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12.5,
@@ -110,16 +116,37 @@ class HostPairingHelper {
     );
 
     try {
-      final paired = await _executePairing(
-        controller: controller,
-        targetHost: payload.host,
-        targetPort: payload.port,
-        pairingCode: payload.code,
-        certSha: payload.certificateSha256,
-        connector: connector,
-      );
+      final paired = payload.isSecureFileQr
+          ? await _executeSecureFilePairing(
+              controller: controller,
+              targetHost: payload.host,
+              targetPort: payload.port,
+              qrToken: payload.code,
+              certSha: payload.certificateSha256,
+              connector: connector,
+            )
+          : await _executePairing(
+              controller: controller,
+              targetHost: payload.host,
+              targetPort: payload.port,
+              pairingCode: payload.code,
+              certSha: payload.certificateSha256,
+              connector: connector,
+            );
       if (context.mounted) {
         Navigator.of(context, rootNavigator: true).pop();
+      }
+      if (payload.isSecureFileQr && context.mounted) {
+        final hasPin = await controller.fileSecurity.hasFilePin();
+        final needsServerSync = controller.needsServerFilePinSetup(paired.id);
+        if ((!hasPin || needsServerSync) && context.mounted) {
+          await promptSetFilePin(
+            context,
+            controller,
+            host: paired,
+            isSyncingExisting: hasPin && needsServerSync,
+          );
+        }
       }
       return paired;
     } catch (err) {
@@ -132,9 +159,11 @@ class HostPairingHelper {
       final openEditor = await AppModal.showSmoothDialog<bool>(
         context: context,
         builder: (_) => AppConfirmDialog(
-          title: 'QR Pairing Failed',
+          title: payload.isSecureFileQr
+              ? 'Secure File Authorization Failed'
+              : 'QR Pairing Failed',
           message:
-              '$message\n\nCheck Wi-Fi connectivity with your PC and retry.',
+              '$message\n\nCheck Wi-Fi connectivity with your PC and ensure the QR has not expired (60s limit for file QR).',
           cancelLabel: 'Close',
           confirmLabel: 'Edit / Retry',
           icon: Icons.qr_code_scanner_rounded,
@@ -152,6 +181,187 @@ class HostPairingHelper {
       }
       return null;
     }
+  }
+
+  static Future<PrintHost> _executeSecureFilePairing({
+    required AppController controller,
+    required String targetHost,
+    required int targetPort,
+    required String qrToken,
+    required String certSha,
+    PrintHost? initialHost,
+    String? discoveredMachineName,
+    String? discoveredOs,
+    required WindowsConnectorService connector,
+  }) async {
+    final normCert =
+        WindowsConnectorService.normalizeCertificateFingerprint(certSha);
+    final existing = initialHost ??
+        controller.hosts.where((h) {
+          final hFp = WindowsConnectorService.normalizeCertificateFingerprint(
+            h.certificateSha256,
+          );
+          if (normCert.length == 64 && hFp == normCert) return true;
+          return h.host.toLowerCase() == targetHost.toLowerCase() &&
+              h.port == targetPort;
+        }).firstOrNull;
+
+    if (existing == null || existing.authToken.isEmpty) {
+      throw FileAccessSecurityException(
+        'Pair this Windows PC using Standard Printer QR or PIN first before activating Secure File Access.',
+        statusCode: 401,
+        code: 'PAIR_FIRST_REQUIRED',
+      );
+    }
+
+    final candidateHost = existing.copyWith(
+      host: targetHost,
+      port: targetPort,
+      certificateSha256:
+          certSha.isNotEmpty ? certSha : existing.certificateSha256,
+      secure: true,
+      osInfo: discoveredOs ?? existing.osInfo,
+    );
+
+    var authorized = await controller.pairHostForFileAccess(
+      candidateHost,
+      qrToken: qrToken,
+      connector: connector,
+    );
+
+    try {
+      final queues = await connector.listPrinters(
+        authorized.host,
+        authorized.port,
+        authToken: authorized.authToken,
+        secure: true,
+        certificateSha256: authorized.certificateSha256,
+      );
+      await controller.updateHostStatus(
+        authorized.id,
+        HostHealthStatus.online,
+        discoveredPrinters: queues,
+      );
+      authorized = controller.getHost(authorized.id) ?? authorized;
+    } catch (_) {}
+
+    return authorized;
+  }
+
+  /// Prompts the user to create a secondary File Access PIN (4–8 digits,
+  /// completely separate from the Windows PC pairing PIN) stored hashed in secure storage.
+  static Future<bool> promptSetFilePin(
+    BuildContext context,
+    AppController controller, {
+    PrintHost? host,
+    bool isSyncingExisting = false,
+  }) async {
+    final pinCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? errMsg;
+    var saved = false;
+
+    await AppModal.showSmoothDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AppGlassDialog(
+          title: isSyncingExisting
+              ? 'Confirm File Access PIN for This PC'
+              : 'Set Mobile File Access PIN',
+          subtitle: isSyncingExisting
+              ? 'Confirm or update your 4–8 digit File Access PIN so this Windows PC can verify unlock requests securely.'
+              : 'Protects shared PC folders on this phone and auto-locks after inactivity. Normal printing never requires this PIN.',
+          icon: Icons.pin_rounded,
+          accentColor: AppColors.indigoAccent,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: pinCtrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 8,
+                decoration: const InputDecoration(
+                  labelText: 'File Access PIN (4–8 digits)',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: confirmCtrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 8,
+                decoration: const InputDecoration(
+                  labelText: 'Confirm File Access PIN',
+                  counterText: '',
+                ),
+              ),
+              if (errMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  errMsg!,
+                  style: const TextStyle(
+                    color: AppColors.danger,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () async {
+                final pin = pinCtrl.text.trim();
+                if (pin != confirmCtrl.text.trim()) {
+                  setModalState(() => errMsg = 'PIN entries do not match.');
+                  return;
+                }
+                final error = await controller.fileSecurity.setFilePin(pin);
+                if (error != null) {
+                  setModalState(() => errMsg = error);
+                  return;
+                }
+                if (host != null && host.authToken.isNotEmpty) {
+                  try {
+                    final bioKey = await controller.fileSecurity
+                        .getOrCreateBiometricUnlockKey();
+                    final sessionToken = await controller.storage
+                        .getFileSessionToken(host.id);
+                    await const WindowsConnectorService().registerFilePin(
+                      host,
+                      filePin: pin,
+                      biometricKey: bioKey,
+                      sessionToken: sessionToken,
+                      deviceId: host.deviceId,
+                    );
+                    controller.markServerFilePinConfigured(host.id);
+                  } catch (srvErr) {
+                    setModalState(
+                      () => errMsg = srvErr
+                          .toString()
+                          .replaceFirst('Exception: ', ''),
+                    );
+                    return;
+                  }
+                }
+                saved = true;
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              icon: const Icon(Icons.lock_rounded, size: 16),
+              label: const Text('Save File PIN'),
+            ),
+          ),
+        ),
+      ),
+    );
+    pinCtrl.dispose();
+    confirmCtrl.dispose();
+    return saved;
   }
 
   static Future<PrintHost> _executePairing({
@@ -284,15 +494,17 @@ class HostPairingHelper {
             String pairingCode;
             String certSha;
 
+            var isSecureFileQr = false;
             if (useLinkMode) {
               final payload = PairingQrPayload.tryParse(linkCtrl.text.trim());
               if (payload == null) {
                 setDlgState(() {
                   statusError =
-                      'Enter a valid universalprint://pair?... link from the Windows Host.';
+                      'Enter a valid universalprint://pair?... or universalprint://file-pair?... link.';
                 });
                 return;
               }
+              isSecureFileQr = payload.isSecureFileQr;
               targetHost = payload.host;
               targetPort = payload.port;
               pairingCode = payload.code;
@@ -370,17 +582,29 @@ class HostPairingHelper {
                 certSha = inspected.fingerprintSha256;
               }
 
-              final paired = await _executePairing(
-                controller: controller,
-                targetHost: targetHost,
-                targetPort: targetPort,
-                pairingCode: pairingCode,
-                certSha: certSha,
-                initialHost: initialHost,
-                discoveredMachineName: discoveredMachineName,
-                discoveredOs: discoveredOs,
-                connector: connector,
-              );
+              final paired = isSecureFileQr
+                  ? await _executeSecureFilePairing(
+                      controller: controller,
+                      targetHost: targetHost,
+                      targetPort: targetPort,
+                      qrToken: pairingCode,
+                      certSha: certSha,
+                      initialHost: initialHost,
+                      discoveredMachineName: discoveredMachineName,
+                      discoveredOs: discoveredOs,
+                      connector: connector,
+                    )
+                  : await _executePairing(
+                      controller: controller,
+                      targetHost: targetHost,
+                      targetPort: targetPort,
+                      pairingCode: pairingCode,
+                      certSha: certSha,
+                      initialHost: initialHost,
+                      discoveredMachineName: discoveredMachineName,
+                      discoveredOs: discoveredOs,
+                      connector: connector,
+                    );
 
               if (dlgCtx.mounted) {
                 Navigator.pop(dlgCtx, paired);
@@ -474,7 +698,7 @@ class HostPairingHelper {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: codeCtrl,
                       enabled: !pairing,
@@ -483,19 +707,21 @@ class HostPairingHelper {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontFamily: 'JetBrainsMono',
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 6,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 4.5,
                       ),
                       decoration: const InputDecoration(
                         labelText: '8-Digit Pairing PIN',
                         hintText: '12345678',
                         counterText: '',
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Check Universal Print Host on Windows for IP & PIN.',
+                      'Check NitroQ Host on Windows for IP & PIN.',
                       style: TextStyle(
                         fontSize: 11,
                         color: colors.onSurfaceVariant,
@@ -530,16 +756,17 @@ class HostPairingHelper {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: linkCtrl,
                       enabled: !pairing,
-                      maxLines: 3,
+                      maxLines: 2,
+                      style: const TextStyle(fontSize: 12.5),
                       decoration: const InputDecoration(
                         labelText: 'Or Paste Pairing Link',
                         hintText:
                             'universalprint://pair?code=...&host=...&port=9123&cert=...',
-                        prefixIcon: Icon(Icons.qr_code_2_rounded),
+                        prefixIcon: Icon(Icons.qr_code_2_rounded, size: 18),
                       ),
                     ),
                   ],
@@ -630,16 +857,44 @@ class HostPairingHelper {
       linkCtrl.dispose();
     });
 
+    if (result != null && result.hasFileAccess && context.mounted) {
+      final hasPin = await controller.fileSecurity.hasFilePin();
+      final needsServerSync = controller.needsServerFilePinSetup(result.id);
+      if ((!hasPin || needsServerSync) && context.mounted) {
+        await promptSetFilePin(
+          context,
+          controller,
+          host: result,
+          isSyncingExisting: hasPin && needsServerSync,
+        );
+      }
+    }
+
     return result;
   }
 
-  /// Handles an incoming `universalprint://pair?...` deep link or QR payload.
+  /// Handles an incoming `universalprint://pair?...` or `universalprint://file-pair?...` deep link.
   static Future<PrintHost?> handlePairingLink(
     BuildContext context, {
     required AppController controller,
     required String rawLink,
     WindowsConnectorService connector = const WindowsConnectorService(),
   }) {
+    final parsed = PairingQrPayload.tryParse(rawLink);
+    if (parsed != null &&
+        parsed.isSecureFileQr &&
+        WindowsConnectorService.normalizeCertificateFingerprint(
+                parsed.certificateSha256)
+            .length ==
+            64) {
+      return _pairWithProgressDialog(
+        context,
+        controller: controller,
+        payload: parsed,
+        rawPayload: rawLink,
+        connector: connector,
+      );
+    }
     return showPairDialog(
       context,
       controller: controller,

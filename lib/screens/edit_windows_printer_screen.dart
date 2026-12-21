@@ -32,6 +32,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
   final SmbService _smb = SmbService();
 
   late final TextEditingController _nameCtrl;
+  late final TextEditingController _groupCtrl;
   late final TextEditingController _hostCtrl;
   late final TextEditingController _shareCtrl;
   late final TextEditingController _domainCtrl;
@@ -54,6 +55,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
     super.initState();
     final p = widget.current;
     _nameCtrl = TextEditingController(text: p?.name ?? 'HP LaserJet Pro M12a');
+    _groupCtrl = TextEditingController(text: p?.groupName ?? '');
     _hostCtrl = TextEditingController(text: p?.host ?? '192.168.0.209');
     final initialShare = p?.shareName.isNotEmpty == true
         ? p!.shareName.replaceAll('_', ' ')
@@ -106,6 +108,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _groupCtrl.dispose();
     _hostCtrl.dispose();
     _shareCtrl.dispose();
     _domainCtrl.dispose();
@@ -311,6 +314,12 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
         ? _tokenCtrl.text.trim()
         : ((activeHost?.authToken.isNotEmpty == true) ? activeHost!.authToken : null);
 
+    final matchedQueue = _detectedQueues
+        .where((q) =>
+            (q.shareName ?? q.name).toLowerCase() ==
+                _shareCtrl.text.trim().toLowerCase() ||
+            q.name.toLowerCase() == _nameCtrl.text.trim().toLowerCase())
+        .firstOrNull;
     final device = PrinterDevice(
       id: key,
       name: _nameCtrl.text.trim(),
@@ -327,6 +336,9 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
       hostId: _selectedHostId ?? activeHost?.id,
       authToken: tokenToUse,
       isFavorite: widget.current?.isFavorite ?? false,
+      groupName: _groupCtrl.text.trim(),
+      serviceIdentity: widget.current?.serviceIdentity,
+      capabilities: matchedQueue?.toCapabilities() ?? widget.current?.capabilities,
     );
 
     final pwd = _passwordCtrl.text.isNotEmpty ? _passwordCtrl.text : null;
@@ -434,17 +446,52 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Printer display name',
                         hintText: 'e.g. HP LaserJet Pro M12a',
-                        prefixIcon: Icon(Icons.print_outlined),
+                        prefixIcon: Icon(Icons.print_outlined, size: 18),
                       ),
                       validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _groupCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Group / location (optional)',
+                        hintText: 'e.g. Office, Accounts, Home',
+                        prefixIcon: Icon(Icons.workspaces_outlined, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final presetGroup in {
+                          ...widget.controller.printerGroups,
+                          'Office',
+                          'Home',
+                          'Accounts',
+                          'Warehouse',
+                        })
+                          ActionChip(
+                            label: Text(
+                              presetGroup,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                setState(() => _groupCtrl.text = presetGroup),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
                     TextFormField(
                       controller: _hostCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Windows PC IP address or hostname',
                         hintText: 'e.g. 192.168.0.209',
-                        prefixIcon: Icon(Icons.lan_outlined),
+                        prefixIcon: Icon(Icons.lan_outlined, size: 18),
                       ),
                       validator: (v) {
                         final input = v?.trim() ?? '';
@@ -454,7 +501,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -464,7 +511,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                             decoration: const InputDecoration(
                               labelText: 'Printer share name / queue',
                               hintText: 'e.g. HP_LaserJet_Pro_M12a',
-                              prefixIcon: Icon(Icons.folder_shared_outlined),
+                              prefixIcon: Icon(Icons.folder_shared_outlined, size: 18),
                             ),
                             validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
                           ),
@@ -534,28 +581,31 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Domain / Workgroup',
                         hintText: 'WORKGROUP',
-                        prefixIcon: Icon(Icons.workspaces_outlined),
+                        prefixIcon: Icon(Icons.workspaces_outlined, size: 18),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     TextFormField(
                       controller: _usernameCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Username (Optional)',
                         hintText: 'Windows username',
-                        prefixIcon: Icon(Icons.person_outline_rounded),
+                        prefixIcon: Icon(Icons.person_outline_rounded, size: 18),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     TextFormField(
                       controller: _passwordCtrl,
                       obscureText: _obscurePassword,
                       decoration: InputDecoration(
                         labelText: 'Password (Stored securely)',
                         hintText: 'Windows account password',
-                        prefixIcon: const Icon(Icons.lock_outline_rounded),
+                        prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
                         suffixIcon: IconButton(
-                          icon: Icon(_obscurePassword ? Icons.visibility_off_rounded : Icons.visibility_rounded),
+                          icon: Icon(
+                            _obscurePassword ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+                            size: 18,
+                          ),
                           onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                         ),
                       ),
@@ -601,28 +651,28 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                                 ? const SizedBox(width: double.infinity)
                                 : Column(
                                     children: [
-                                      const SizedBox(height: 12),
+                                      const SizedBox(height: 10),
                                       TextFormField(
                                         controller: _portCtrl,
                                         keyboardType: TextInputType.number,
                                         decoration: const InputDecoration(
                                           labelText: 'Connector Port (Default: 9123)',
                                           hintText: '9123',
-                                          prefixIcon: Icon(Icons.settings_ethernet_rounded),
+                                          prefixIcon: Icon(Icons.settings_ethernet_rounded, size: 18),
                                         ),
                                         validator: (v) {
                                           final p = int.tryParse(v ?? '');
                                           return p == null || p < 1 || p > 65535 ? '1–65535' : null;
                                         },
                                       ),
-                                      const SizedBox(height: 12),
+                                      const SizedBox(height: 10),
                                       TextFormField(
                                         controller: _tokenCtrl,
                                         obscureText: true,
                                         decoration: const InputDecoration(
                                           labelText: 'Auth Token / Secret',
                                           hintText: 'Paired automatically via 8-digit PIN or QR',
-                                          prefixIcon: Icon(Icons.vpn_key_outlined),
+                                          prefixIcon: Icon(Icons.vpn_key_outlined, size: 18),
                                         ),
                                       ),
                                       const SizedBox(height: 12),

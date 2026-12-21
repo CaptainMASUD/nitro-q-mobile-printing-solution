@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_print/models/print_host.dart';
+import 'package:universal_print/services/app_controller.dart';
+import 'package:universal_print/services/app_storage.dart';
 import 'package:universal_print/services/windows_connector_service.dart';
 
 void main() {
@@ -68,5 +71,40 @@ void main() {
       '192.168.1.50',
     );
     expect(host, isNull);
+  });
+
+  test('reconcileDiscoveredHosts roams host IP when SHA-256 fingerprint formats differ', () async {
+    final fpColons = List.filled(32, 'AB').join(':');
+    final fpRawLower = List.filled(32, 'ab').join();
+
+    final controller = AppController(AppStorage(inMemory: true));
+    await controller.initialize();
+    await controller.saveHost(
+      PrintHost(
+        id: 'pc_1',
+        name: 'Office PC',
+        host: '192.168.1.20',
+        port: 9123,
+        certificateSha256: fpColons,
+      ),
+    );
+
+    final healed = await controller.reconcileDiscoveredHosts([
+      PrintHost(
+        id: 'discovered_hotspot',
+        name: 'Office PC',
+        host: '192.168.137.1',
+        port: 9123,
+        certificateSha256: fpRawLower,
+        alternateHosts: const ['192.168.137.1', '192.168.1.20'],
+      ),
+    ]);
+
+    expect(healed, 1);
+    expect(controller.getHost('pc_1')!.host, '192.168.137.1');
+    expect(
+      controller.getHost('pc_1')!.alternateHosts,
+      contains('192.168.137.1'),
+    );
   });
 }

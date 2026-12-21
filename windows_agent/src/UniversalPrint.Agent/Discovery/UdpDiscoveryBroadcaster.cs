@@ -111,7 +111,7 @@ public class UdpDiscoveryBroadcaster : BackgroundService
         var machineName = Environment.MachineName;
         var os = Environment.OSVersion.VersionString;
         var port = _options.Port;
-        var broadcastEndpoint = new IPEndPoint(IPAddress.Broadcast, _options.DiscoveryPort);
+        var globalBroadcast = new IPEndPoint(IPAddress.Broadcast, _options.DiscoveryPort);
         var multicastEndpoint = new IPEndPoint(MulticastGroup, _options.DiscoveryPort);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -122,19 +122,43 @@ public class UdpDiscoveryBroadcaster : BackgroundService
                 var payload = $"UPD-V2|{machineName}|{os}|{port}|{fingerprint}";
                 var bytes = Encoding.UTF8.GetBytes(payload);
 
-                using var client = new UdpClient();
-                client.EnableBroadcast = true;
-                await client.SendAsync(bytes, bytes.Length, broadcastEndpoint);
-                try
+                var interfaces = GetActiveBroadcastInterfaces();
+                if (interfaces.Count == 0)
                 {
-                    await client.SendAsync(bytes, bytes.Length, multicastEndpoint);
+                    using var fallback = new UdpClient();
+                    fallback.EnableBroadcast = true;
+                    await fallback.SendAsync(bytes, bytes.Length, globalBroadcast);
                 }
-                catch
+                else
                 {
-                    // Multicast may fail on interfaces without multicast routing
+                    foreach (var (localIp, subnetBroadcast) in interfaces)
+                    {
+                        try
+                        {
+                            using var nicClient = new UdpClient(new IPEndPoint(localIp, 0));
+                            nicClient.EnableBroadcast = true;
+                            await nicClient.SendAsync(
+                                bytes,
+                                bytes.Length,
+                                new IPEndPoint(subnetBroadcast, _options.DiscoveryPort));
+                            await nicClient.SendAsync(bytes, bytes.Length, globalBroadcast);
+                            try
+                            {
+                                await nicClient.SendAsync(bytes, bytes.Length, multicastEndpoint);
+                            }
+                            catch
+                            {
+                                // Multicast may fail on adapters without multicast routing (e.g. Hotspot)
+                            }
+                        }
+                        catch
+                        {
+                            // Individual adapter may be transitioning
+                        }
+                    }
                 }
 
-                _logger.LogTrace("Broadcasted UDP beacon: {Payload}", payload);
+                _logger.LogTrace("Broadcasted UDP beacon on {Count} interface(s): {Payload}", interfaces.Count, payload);
             }
             catch (SocketException ex)
             {
@@ -156,6 +180,72 @@ public class UdpDiscoveryBroadcaster : BackgroundService
         }
     }
 
+    public static List<string> GetActiveLocalIPv4s()
+    {
+        var ips = new List<string>();
+        foreach (var (localIp, _) in GetActiveBroadcastInterfaces())
+        {
+            var s = localIp.ToString();
+            if (!ips.Contains(s, StringComparer.OrdinalIgnoreCase))
+            {
+                ips.Add(s);
+            }
+        }
+        return ips;
+    }
+
+    private static List<(IPAddress LocalIp, IPAddress DirectedBroadcast)> GetActiveBroadcastInterfaces()
+    {
+        var results = new List<(IPAddress, IPAddress)>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+                {
+                    continue;
+                }
+
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(ua.Address))
+                    {
+                        continue;
+                    }
+
+                    var ipBytes = ua.Address.GetAddressBytes();
+                    if (ipBytes[0] == 169 && ipBytes[1] == 254) continue; // skip APIPA
+
+                    var maskBytes = ua.IPv4Mask?.GetAddressBytes();
+                    IPAddress directed;
+                    if (maskBytes is { Length: 4 } && !maskBytes.All(b => b == 0))
+                    {
+                        var bcast = new byte[4];
+                        for (int i = 0; i < 4; i++)
+                        {
+                            bcast[i] = (byte)(ipBytes[i] | ~maskBytes[i]);
+                        }
+                        directed = new IPAddress(bcast);
+                    }
+                    else
+                    {
+                        directed = IPAddress.Broadcast;
+                    }
+
+                    results.Add((ua.Address, directed));
+                }
+            }
+        }
+        catch
+        {
+            // ignore adapter enumeration failures
+        }
+        return results;
+    }
+
     public byte[] BuildJsonDiscoveryPayload()
     {
         var payload = new
@@ -168,7 +258,8 @@ public class UdpDiscoveryBroadcaster : BackgroundService
             port = _options.Port,
             secure = true,
             requiresPairing = true,
-            certificateSha256 = _certificateService.GetCertificateSha256()
+            certificateSha256 = _certificateService.GetCertificateSha256(),
+            ipAddresses = GetActiveLocalIPv4s()
         };
         return JsonSerializer.SerializeToUtf8Bytes(payload);
     }

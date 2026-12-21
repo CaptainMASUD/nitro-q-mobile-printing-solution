@@ -58,10 +58,32 @@ void main() {
 
       final roundTrip = PairingQrPayload.tryParse(uriString);
       expect(roundTrip, isNotNull);
-      expect(roundTrip!.code, equals(payload.code));
+      expect(roundTrip!.isSecureFileQr, isFalse);
+      expect(roundTrip.code, equals(payload.code));
       expect(roundTrip.host, equals(payload.host));
       expect(roundTrip.port, equals(payload.port));
       expect(roundTrip.certificateSha256, equals(payload.certificateSha256));
+    });
+
+    test('parses and round-trips Secure File Access QR payload cleanly', () {
+      const uri =
+          'universalprint://file-pair?token=SFQR-secret999&host=192.168.1.50&port=9123&cert=AA%3ABB&perm=FilesReadWrite&deviceId=android-dev1';
+      final payload = PairingQrPayload.tryParse(uri);
+
+      expect(payload, isNotNull);
+      expect(payload!.kind, equals(QrPayloadKind.secureFileAccess));
+      expect(payload.isSecureFileQr, isTrue);
+      expect(payload.code, equals('SFQR-secret999'));
+      expect(payload.host, equals('192.168.1.50'));
+      expect(payload.port, equals(9123));
+      expect(payload.certificateSha256, equals('AA:BB'));
+      expect(payload.permissionLevel, equals('FilesReadWrite'));
+      expect(payload.targetDeviceId, equals('android-dev1'));
+
+      final encoded = payload.toUriString();
+      expect(encoded, contains('universalprint://file-pair'));
+      expect(encoded, contains('token=SFQR-secret999'));
+      expect(encoded, contains('perm=FilesReadWrite'));
     });
   });
 }
