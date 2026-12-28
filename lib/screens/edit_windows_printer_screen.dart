@@ -9,8 +9,9 @@ import '../utils/host_pairing_helper.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
+import '../widgets/nitro_mobile_artwork.dart';
+import '../widgets/shadcn_controls.dart';
 
-const Color _brand = AppColors.brand;
 const Color _winBlue = AppColors.windowsBlue;
 
 class EditWindowsPrinterScreen extends StatefulWidget {
@@ -373,6 +374,10 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
         title: RepaintBoundary(
           child: BrandedAppBarTitle(
             icon: Icons.desktop_windows_rounded,
+            iconWidget: const MobilePrinterClayIcon(
+              kind: MobilePrinterIconKind.printerDeviceWindows,
+              size: 28,
+            ),
             title: isEdit ? 'Edit Windows Printer' : 'Add Windows Printer',
             subtitle: 'PC Shared Printer',
             gradient: const [_winBlue, AppColors.windowsSky],
@@ -395,26 +400,21 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                     // Host Profile Picker
                     if (widget.controller.hosts.isNotEmpty) ...[
                       _sectionHeader('PRINT HOST PROFILE'),
-                      DropdownButtonFormField<String?>(
+                      ShadSelect<String?>(
                         key: ValueKey(widget.controller.hosts.any((h) => h.id == _selectedHostId) ? _selectedHostId : null),
-                        initialValue: widget.controller.hosts.any((h) => h.id == _selectedHostId) ? _selectedHostId : null,
+                        label: 'Windows Print Host',
+                        value: widget.controller.hosts.any((h) => h.id == _selectedHostId) ? _selectedHostId : null,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Windows Print Host',
-                          prefixIcon: Icon(Icons.dns_rounded),
-                        ),
+                        prefixIcon: Icons.dns_rounded,
                         items: [
-                          const DropdownMenuItem<String?>(
+                          const ShadSelectItem<String?>(
                             value: null,
-                            child: Text('Custom PC / Manual IP Entry'),
+                            label: 'Custom PC / Manual IP Entry',
                           ),
                           for (final h in widget.controller.hosts)
-                            DropdownMenuItem<String?>(
+                            ShadSelectItem<String?>(
                               value: h.id,
-                              child: Text(
-                                '${h.name} (${h.address}) • ${h.siteLabel}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              label: '${h.name} (${h.address}) • ${h.siteLabel}',
                             ),
                         ],
                         onChanged: (val) {
@@ -805,11 +805,9 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
               child: Container(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F1523) : Colors.white,
+                  color: AppColors.cardFill(isDark),
                   border: Border(
-                    top: BorderSide(
-                      color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                    ),
+                    top: BorderSide(color: AppColors.cardBorder(isDark)),
                   ),
                 ),
                 child: Row(
@@ -819,7 +817,7 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                         onPressed: () => Navigator.pop(context),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                         ),
                         child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                       ),
@@ -827,17 +825,42 @@ class _EditWindowsPrinterScreenState extends State<EditWindowsPrinterScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       flex: 2,
-                      child: FilledButton(
-                        onPressed: _saving ? null : _savePrinter,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _brand,
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          elevation: 0,
+                      child: Container(
+                        height: 50,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF3282FF), Color(0xFF1745DF)],
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF1745DF).withValues(alpha: 0.24),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        child: _saving
-                            ? const InlineSpinner(size: 20, color: Colors.white)
-                            : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: _saving ? null : _savePrinter,
+                            child: Center(
+                              child: _saving
+                                  ? const InlineSpinner(size: 20, color: Colors.white)
+                                  : Text(
+                                      isEdit ? 'Save Changes' : 'Save Printer',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],

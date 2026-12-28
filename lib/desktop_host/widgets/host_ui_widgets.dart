@@ -5,6 +5,7 @@ import '../../widgets/app_glass_popup.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
 import '../models/host_models.dart';
+import '../utils/desktop_pdf_converter.dart';
 
 class HostMetricTile extends StatelessWidget {
   const HostMetricTile({
@@ -113,12 +114,13 @@ class HostStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: color.withValues(alpha: isDark ? 0.22 : 0.12),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: color.withValues(alpha: isDark ? 0.45 : 0.25),
+          color: color.withValues(alpha: isDark ? 0.42 : 0.26),
+          width: 1.0,
         ),
       ),
       child: Row(
@@ -176,16 +178,20 @@ class HostQrPreview extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: AppColors.brand.withValues(alpha: 0.08),
+            color: const Color(0xFF737DAF).withValues(alpha: 0.20),
             blurRadius: 18,
-            offset: const Offset(0, 6),
+            offset: const Offset(6, 9),
+          ),
+          BoxShadow(
+            color: const Color(0xFF737DAF).withValues(alpha: 0.07),
+            blurRadius: 6,
+            offset: const Offset(2, 3),
           ),
         ],
       ),
@@ -268,6 +274,11 @@ Future<void> showHostFolderBrowserDialog(
   required String rootPath,
   required Future<List<HostFolderItem>> Function(String rootPath, String subPath)
       onLoadEntries,
+  Future<void> Function({
+    required String fullPath,
+    required String fileName,
+    required int sizeBytes,
+  })? onPrintFile,
   VoidCallback? onOpenExplorer,
 }) async {
   var currentSubPath = '';
@@ -423,7 +434,54 @@ Future<void> showHostFolderBrowserDialog(
                                           ? const Icon(
                                               Icons.chevron_right_rounded,
                                               size: 18)
-                                          : null,
+                                          : (onPrintFile != null &&
+                                                  DesktopPdfConverter
+                                                      .isSupportedExtension(
+                                                          item.extension))
+                                              ? OutlinedButton.icon(
+                                                  style:
+                                                      OutlinedButton.styleFrom(
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 6,
+                                                    ),
+                                                  ),
+                                                  onPressed: () {
+                                                    final normalizedRoot =
+                                                        rootPath.endsWith(
+                                                                    '\\') ||
+                                                                rootPath
+                                                                    .endsWith(
+                                                                        '/')
+                                                            ? rootPath
+                                                                .substring(
+                                                                    0,
+                                                                    rootPath
+                                                                            .length -
+                                                                        1)
+                                                            : rootPath;
+                                                    final relWin = item
+                                                        .relativePath
+                                                        .replaceAll('/', '\\');
+                                                    final fullPath =
+                                                        '$normalizedRoot\\$relWin';
+                                                    Navigator.of(ctx).pop();
+                                                    onPrintFile(
+                                                      fullPath: fullPath,
+                                                      fileName: item.name,
+                                                      sizeBytes: item.sizeBytes,
+                                                    );
+                                                  },
+                                                  icon: const Icon(
+                                                    Icons.print_rounded,
+                                                    size: 14,
+                                                  ),
+                                                  label: const Text('Print'),
+                                                )
+                                              : null,
                                       onTap: item.isDirectory
                                           ? () => load(
                                               setModalState, item.relativePath)

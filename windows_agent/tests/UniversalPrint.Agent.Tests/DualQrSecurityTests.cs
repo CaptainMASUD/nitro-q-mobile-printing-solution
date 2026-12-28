@@ -393,53 +393,93 @@ public class DualQrSecurityTests : IDisposable
     [Fact]
     public async Task HostWebBridge_ListsLocalFolderEntries_AndBlocksTraversal()
     {
-        var tempRoot = Path.Combine(_testDir, "WinSharePreview");
+        var tempRoot = Path.Combine(
+            AppContext.BaseDirectory,
+            "WinSharePreview_" + Guid.NewGuid().ToString("N"));
         var subDir = Path.Combine(tempRoot, "Reports");
         Directory.CreateDirectory(subDir);
         await File.WriteAllTextAsync(Path.Combine(tempRoot, "Readme.txt"), "hello");
         await File.WriteAllTextAsync(Path.Combine(subDir, "Summary.pdf"), "pdfdata");
 
-        var bridge = new HostWebBridge(
-            new FakeServiceManager(),
-            new FakeAgentClient(),
-            new FakePrinterManager(),
-            new FakeSmbShareManager(),
-            new NetworkInfoService(),
-            new FakePairingManager(),
-            new FakeHistoryService(),
-            new SettingsService(),
-            new FakeTrayIconService());
-
-        var rootJson = await bridge.HandleMessageAsync(JsonSerializer.Serialize(new BridgeRequest
+        try
         {
-            Id = "list-1",
-            Action = "list_local_folder_entries",
-            Params = JsonSerializer.SerializeToElement(new { rootPath = tempRoot, subPath = "" })
-        }));
-        var rootResp = JsonSerializer.Deserialize<BridgeResponse>(rootJson);
-        Assert.NotNull(rootResp);
-        Assert.True(rootResp.Success);
-        Assert.Contains("Reports", rootJson);
-        Assert.Contains("Readme.txt", rootJson);
+            var smbShares = new FakeSmbShareManager(
+            [
+                new SharedFolderInfo
+                {
+                    Name = "WinSharePreview",
+                    Path = tempRoot,
+                    IsSpecial = false,
+                    Exists = true,
+                    IsSensitiveBlocked = false
+                }
+            ]);
 
-        var subJson = await bridge.HandleMessageAsync(JsonSerializer.Serialize(new BridgeRequest
-        {
-            Id = "list-2",
-            Action = "list_local_folder_entries",
-            Params = JsonSerializer.SerializeToElement(new { rootPath = tempRoot, subPath = "Reports" })
-        }));
-        Assert.Contains("Summary.pdf", subJson);
+            var bridge = new HostWebBridge(
+                new FakeServiceManager(),
+                new FakeAgentClient(),
+                new FakePrinterManager(),
+                smbShares,
+                new NetworkInfoService(),
+                new FakePairingManager(),
+                new FakeHistoryService(),
+                new SettingsService(),
+                new FakeTrayIconService());
 
-        // Traversal outside rootPath must fail cleanly
-        var travJson = await bridge.HandleMessageAsync(JsonSerializer.Serialize(new BridgeRequest
+            var rootJson = await bridge.HandleMessageAsync(JsonSerializer.Serialize(new BridgeRequest
+            {
+                Id = "list-1",
+                Action = "list_local_folder_entries",
+                Params = JsonSerializer.SerializeToElement(new { rootPath = tempRoot, subPath = "" })
+            }));
+            var rootResp = JsonSerializer.Deserialize<BridgeResponse>(rootJson);
+            Assert.NotNull(rootResp);
+            Assert.True(rootResp.Success);
+            Assert.Contains("Reports", rootJson);
+            Assert.Contains("Readme.txt", rootJson);
+
+            var subJson = await bridge.HandleMessageAsync(JsonSerializer.Serialize(new BridgeRequest
+            {
+                Id = "list-2",
+                Action = "list_local_folder_entries",
+                Params = JsonSerializer.SerializeToElement(new { rootPath = tempRoot, subPath = "Reports" })
+            }));
+            Assert.Contains("Summary.pdf", subJson);
+
+            // Traversal outside rootPath must fail cleanly
+            var travJson = await bridge.HandleMessageAsync(JsonSerializer.Serialize(new BridgeRequest
+            {
+                Id = "list-3",
+                Action = "list_local_folder_entries",
+                Params = JsonSerializer.SerializeToElement(new { rootPath = tempRoot, subPath = ".." })
+            }));
+            var travResp = JsonSerializer.Deserialize<BridgeResponse>(travJson);
+            Assert.NotNull(travResp);
+            Assert.False(travResp.Success);
+
+            // Sensitive system/profile paths and unshared roots must fail cleanly
+            var winJson = await bridge.HandleMessageAsync(JsonSerializer.Serialize(new BridgeRequest
+            {
+                Id = "list-4",
+                Action = "list_local_folder_entries",
+                Params = JsonSerializer.SerializeToElement(new
+                {
+                    rootPath = Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                    subPath = ""
+                })
+            }));
+            var winResp = JsonSerializer.Deserialize<BridgeResponse>(winJson);
+            Assert.NotNull(winResp);
+            Assert.False(winResp.Success);
+        }
+        finally
         {
-            Id = "list-3",
-            Action = "list_local_folder_entries",
-            Params = JsonSerializer.SerializeToElement(new { rootPath = tempRoot, subPath = ".." })
-        }));
-        var travResp = JsonSerializer.Deserialize<BridgeResponse>(travJson);
-        Assert.NotNull(travResp);
-        Assert.False(travResp.Success);
+            try
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+            }
+            catch { }
+        }
     }
 
     [Fact]
@@ -750,13 +790,26 @@ public class DualQrSecurityTests : IDisposable
         public Task<List<PrinterInfo>> GetInstalledPrintersAsync() => Task.FromResult<List<PrinterInfo>>([]);
         public Task<bool> SetDefaultPrinterAsync(string printerName) => Task.FromResult(true);
         public Task<(bool Success, string? Error)> SetPrinterSharedAsync(string printerName, bool shared, string? shareName = null) => Task.FromResult<(bool, string?)>((true, null));
+        public Task<List<DiscoveredPrinterCandidate>> ScanAvailablePrintersAsync(CancellationToken ct = default) => Task.FromResult<List<DiscoveredPrinterCandidate>>([]);
+        public Task<List<string>> GetInstalledDriversAsync() => Task.FromResult<List<string>>(["Microsoft IPP Class Driver"]);
+        public Task<(bool Success, string Message)> TestPrinterConnectionAsync(string hostOrUnc, int port = 631, string protocol = "ipp") => Task.FromResult((true, "OK"));
+        public Task<(bool Success, string? Error)> ConnectNetworkPrinterAsync(string host, int port, string protocol, string printerName, string? driverName = null) => Task.FromResult<(bool, string?)>((true, null));
+        public Task<(bool Success, string? Error)> ConnectSharedPrinterAsync(string uncPath) => Task.FromResult<(bool, string?)>((true, null));
+        public Task<(bool Success, string? Error)> RemovePrinterAsync(string printerName) => Task.FromResult<(bool, string?)>((true, null));
+        public Task<PrintJobResponse> PrintPdfDirectAsync(string printerName, string documentName, byte[] pdfBytes, int copies = 1, bool landscape = false, string? pageRange = null, string? paperSize = null, bool fitToPage = true) => Task.FromResult(new PrintJobResponse { Success = true, Printer = printerName });
+        public void OpenWindowsPrinterSettings() { }
         public void OpenPrintQueue(string printerName) { }
         public void PrintTestPage(string printerName) { }
     }
 
     private sealed class FakeSmbShareManager : ISmbShareManager
     {
-        public Task<List<SharedFolderInfo>> GetSharedFoldersAsync() => Task.FromResult<List<SharedFolderInfo>>([]);
+        private readonly List<SharedFolderInfo> _shares;
+        public FakeSmbShareManager(List<SharedFolderInfo>? shares = null)
+        {
+            _shares = shares ?? [];
+        }
+        public Task<List<SharedFolderInfo>> GetSharedFoldersAsync() => Task.FromResult(_shares);
         public Task<(bool Success, string? Error)> CreateShareAsync(string name, string path, string description, ShareAccessLevel accessLevel = ShareAccessLevel.ReadOnly, string grantee = "Authenticated Users") => Task.FromResult<(bool, string?)>((true, null));
         public Task<(bool Success, string? Error)> RemoveShareAsync(string name) => Task.FromResult<(bool, string?)>((true, null));
         public void OpenFolder(string localPath) { }

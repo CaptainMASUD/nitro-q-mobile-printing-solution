@@ -53,6 +53,7 @@ public partial class MainWindow : Window
 
             var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
             await FlutterWebView.EnsureCoreWebView2Async(env);
+            FlutterWebView.AllowExternalDrop = true;
 
             var core = FlutterWebView.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = false;

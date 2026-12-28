@@ -41,6 +41,7 @@ class PrintHost {
     this.isBlocked = false,
     this.fileAccessExpiresAt,
     this.sessionTimeoutMinutes = 15,
+    this.officeConversionAvailable = false,
     this.deviceId,
   });
 
@@ -66,6 +67,7 @@ class PrintHost {
   final bool isBlocked;
   final DateTime? fileAccessExpiresAt;
   final int sessionTimeoutMinutes;
+  final bool officeConversionAvailable;
   final String? deviceId;
 
   bool get isOnline => status == HostHealthStatus.online;
@@ -119,6 +121,7 @@ class PrintHost {
     DateTime? fileAccessExpiresAt,
     bool clearFileAccessExpiresAt = false,
     int? sessionTimeoutMinutes,
+    bool? officeConversionAvailable,
     String? deviceId,
   }) =>
       PrintHost(
@@ -147,6 +150,8 @@ class PrintHost {
             : (fileAccessExpiresAt ?? this.fileAccessExpiresAt),
         sessionTimeoutMinutes:
             sessionTimeoutMinutes ?? this.sessionTimeoutMinutes,
+        officeConversionAvailable:
+            officeConversionAvailable ?? this.officeConversionAvailable,
         deviceId: deviceId ?? this.deviceId,
       );
 
@@ -179,6 +184,7 @@ class PrintHost {
         if (fileAccessExpiresAt != null)
           'fileAccessExpiresAt': fileAccessExpiresAt!.toUtc().toIso8601String(),
         'sessionTimeoutMinutes': sessionTimeoutMinutes,
+        'officeConversionAvailable': officeConversionAvailable,
         if (deviceId != null) 'deviceId': deviceId,
       };
 
@@ -235,6 +241,8 @@ class PrintHost {
           : null,
       sessionTimeoutMinutes:
           (value['sessionTimeoutMinutes'] as num?)?.toInt() ?? 15,
+      officeConversionAvailable:
+          value['officeConversionAvailable'] as bool? ?? false,
       deviceId: value['deviceId'] as String?,
     );
   }

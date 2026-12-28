@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+      <linearGradient id="g" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+    <stop offset="0%" stop-color="#A467FF"/>
+    <stop offset="100%" stop-color="#6925ED"/>
+  </linearGradient>
+  <filter id="s" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#6925ED" flood-opacity="0.32"/>
+  </filter>
+
+  </defs>
+    <g filter="url(#s)">
+    <rect x="8" y="8" width="21" height="21" rx="7" fill="url(#g)"/>
+    <rect x="35" y="8" width="21" height="21" rx="7" fill="url(#g)"/>
+    <rect x="8" y="35" width="21" height="21" rx="7" fill="url(#g)"/>
+    <rect x="35" y="35" width="21" height="21" rx="7" fill="url(#g)"/>
+  </g>
+  <rect x="10" y="10" width="12" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.28"/>
+  <rect x="37" y="10" width="12" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.28"/>
+  <rect x="10" y="37" width="12" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.28"/>
+  <rect x="37" y="37" width="12" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.28"/>
+
+</svg>

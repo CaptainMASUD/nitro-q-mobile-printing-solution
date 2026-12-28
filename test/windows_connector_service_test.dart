@@ -293,4 +293,79 @@ void main() {
       }
     });
   });
+
+  group('WindowsConnectorService Office conversion (/convert)', () {
+    test('returns converted PDF bytes on HTTP 200 and null gracefully on HTTP 501', () async {
+      final samplePdf = Uint8List.fromList('%PDF-1.4 mock-office-pdf'.codeUnits);
+      var converterAvailable = true;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        await request.drain<void>();
+        if (request.uri.path == '/health') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..write(jsonEncode({
+              'status': 'healthy',
+              'version': '2.0.0',
+              'machineName': 'OFFICE-PC',
+              'officeConversionAvailable': converterAvailable,
+            }));
+        } else if (request.uri.path == '/convert') {
+          if (converterAvailable) {
+            request.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType('application', 'pdf')
+              ..add(samplePdf);
+          } else {
+            request.response
+              ..statusCode = HttpStatus.notImplemented
+              ..write('{"success":false,"code":"CONVERTER_UNAVAILABLE"}');
+          }
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+
+      try {
+        const connector = WindowsConnectorService();
+        final healthOn = await connector.checkStatus(
+          InternetAddress.loopbackIPv4.address,
+          server.port,
+          secure: false,
+        );
+        expect(healthOn.isOnline, isTrue);
+        expect(healthOn.officeConversionAvailable, isTrue);
+
+        final pdf = await connector.convertDocumentToPdf(
+          InternetAddress.loopbackIPv4.address,
+          server.port,
+          documentBytes: Uint8List.fromList([1, 2, 3, 4]),
+          fileName: 'table.doc',
+          secure: false,
+        );
+        expect(pdf, isNotNull);
+        expect(ascii.decode(pdf!.sublist(0, 5)), '%PDF-');
+
+        converterAvailable = false;
+        final healthOff = await connector.checkStatus(
+          InternetAddress.loopbackIPv4.address,
+          server.port,
+          secure: false,
+        );
+        expect(healthOff.officeConversionAvailable, isFalse);
+
+        final fallbackNull = await connector.convertDocumentToPdf(
+          InternetAddress.loopbackIPv4.address,
+          server.port,
+          documentBytes: Uint8List.fromList([1, 2, 3, 4]),
+          fileName: 'table.doc',
+          secure: false,
+        );
+        expect(fallbackNull, isNull);
+      } finally {
+        await server.close(force: true);
+      }
+    });
+  });
 }

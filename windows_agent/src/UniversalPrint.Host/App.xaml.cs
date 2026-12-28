@@ -77,6 +77,8 @@ public partial class App : Application
         var networkInfo = new NetworkInfoService();
         var historyService = new PrintHistoryService(agentClient);
         var pairingManager = new PairingManager(agentClient, networkInfo);
+        var peerHostService = new PeerHostService(
+            localCertGetter: () => agentClient.GetCertificateFingerprint());
         _trayIconService = new TrayIconService(serviceManager);
 
         Func<Task<string?>> folderPicker = () =>
@@ -121,10 +123,10 @@ public partial class App : Application
                 using var dlg = new Forms.OpenFileDialog
                 {
                     Title = "Select a document or image to print",
-                    Filter = "All Printable Files|*.pdf;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.txt;*.csv;*.log;*.md;*.docx;*.xlsx|" +
+                    Filter = "All Printable Files|*.pdf;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.txt;*.csv;*.log;*.md;*.doc;*.docx;*.rtf;*.xlsx|" +
                              "PDF Documents (*.pdf)|*.pdf|" +
                              "Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|" +
-                             "Office & Text (*.docx;*.xlsx;*.txt;*.csv)|*.docx;*.xlsx;*.txt;*.csv;*.log;*.md|" +
+                             "Office & Text (*.doc;*.docx;*.rtf;*.xlsx;*.txt;*.csv)|*.doc;*.docx;*.rtf;*.xlsx;*.txt;*.csv;*.log;*.md|" +
                              "All Files (*.*)|*.*",
                     CheckFileExists = true,
                     Multiselect = false
@@ -149,7 +151,8 @@ public partial class App : Application
             _trayIconService,
             folderPicker,
             clipboardSetter,
-            pdfFilePicker);
+            pdfFilePicker,
+            peerHostService: peerHostService);
 
         var mainWindow = new MainWindow(bridge, settingsService, _trayIconService);
         MainWindow = mainWindow;

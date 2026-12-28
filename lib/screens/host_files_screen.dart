@@ -14,6 +14,8 @@ import '../widgets/app_glass_popup.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
+import '../widgets/nitro_mobile_artwork.dart';
+import '../widgets/shadcn_controls.dart';
 
 class HostFilesScreen extends StatefulWidget {
   const HostFilesScreen({
@@ -22,12 +24,14 @@ class HostFilesScreen extends StatefulWidget {
     this.initialHost,
     this.connector = const WindowsConnectorService(),
     this.onPrintDocument,
+    this.onPreviewDocument,
   });
 
   final AppController controller;
   final PrintHost? initialHost;
   final WindowsConnectorService connector;
   final Future<void> Function(SelectedDocument document)? onPrintDocument;
+  final Future<void> Function(SelectedDocument document)? onPreviewDocument;
 
   @override
   State<HostFilesScreen> createState() => _HostFilesScreenState();
@@ -542,10 +546,31 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
     }
   }
 
-  Future<void> _downloadAndPrint(AgentFileItem item) async {
+  bool _validateSupportedBeforeDownload(AgentFileItem item) {
+    final ext = item.extension.trim().toLowerCase();
+    if (ext == 'xls') {
+      showNitroToast(
+        context,
+        'Old .xls Excel files cannot be opened directly. Save as .xlsx or PDF first.',
+      );
+      return false;
+    }
+    if (!DocumentService.acceptedExtensions.contains(ext)) {
+      final label = ext.isEmpty ? 'this file' : '.$ext files';
+      showNitroToast(
+        context,
+        'NitroQ cannot print $label yet. Supported: PDF, JPG, PNG, TXT, CSV, HTML, EML, DOC, DOCX, RTF, XLSX.',
+      );
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _downloadAndPrint(AgentFileItem item, {bool previewOnly = false}) async {
     final host = _selectedHost;
     final share = _activeShare;
     if (host == null || share == null) return;
+    if (!_validateSupportedBeforeDownload(item)) return;
 
     setState(() => _busyAction = true);
     try {
@@ -559,7 +584,9 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
       widget.controller.fileSecurity.recordActivity(host.id);
       if (!mounted) return;
       final doc = SelectedDocument(name: item.name, bytes: bytes);
-      if (widget.onPrintDocument != null) {
+      if (previewOnly && widget.onPreviewDocument != null) {
+        await widget.onPreviewDocument!(doc);
+      } else if (widget.onPrintDocument != null) {
         Navigator.of(context).pop();
         await widget.onPrintDocument!(doc);
       } else {
@@ -685,7 +712,9 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final colors = theme.colorScheme;
     final hosts = _pairedHosts;
     final selected = _selectedHost;
 
@@ -696,58 +725,76 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 64,
         titleSpacing: 4,
         title: BrandedAppBarTitle(
           icon: Icons.folder_shared_rounded,
+          iconWidget: const MobileFileClayIcon(
+            kind: MobileFileIconKind.sharedFolder,
+            size: 28,
+          ),
           title: 'PC Shared Files',
           subtitle: selected == null
               ? 'Authorized Windows folders'
               : !selected.hasFileAccess
                   ? '${selected.name} • ${selected.permissionDisplayLabel}'
                   : _activeShare == null
-                      ? '${selected.name} • ${selected.permissionDisplayLabel}'
+                      ? selected.name
                       : _currentPath.isEmpty
                           ? _activeShare!
                           : '$_activeShare/$_currentPath',
-          gradient: const [AppColors.windowsBlue, AppColors.windowsSky],
         ),
         actions: [
           if (_sessionUnlocked && selected != null && selected.hasFileAccess) ...[
             if (_activeShare != null && _activeShareCanWrite) ...[
-              IconButton(
-                tooltip: 'New folder',
-                onPressed: _busyAction ? null : _createFolder,
-                icon: const Icon(Icons.create_new_folder_outlined),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Tooltip(
+                  message: 'New folder',
+                  child: _FileCircleActionButton(
+                    isDark: isDark,
+                    onTap: _busyAction ? null : _createFolder,
+                    child: const MobileFileClayIcon(
+                      kind: MobileFileIconKind.newFolder,
+                      size: 22,
+                    ),
+                  ),
+                ),
               ),
-              IconButton(
-                tooltip: 'Upload file to PC',
-                onPressed: _busyAction ? null : _uploadFile,
-                icon: const Icon(Icons.upload_file_rounded),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Tooltip(
+                  message: 'Upload file to PC',
+                  child: _FileCircleActionButton(
+                    isDark: isDark,
+                    onTap: _busyAction ? null : _uploadFile,
+                    child: const MobileFileClayIcon(
+                      kind: MobileFileIconKind.uploadFile,
+                      size: 22,
+                    ),
+                  ),
+                ),
               ),
             ],
-            IconButton(
-              tooltip: 'Lock files now',
-              onPressed: _lockNow,
-              icon: const Icon(Icons.lock_outline_rounded),
-            ),
-            IconButton(
-              tooltip: 'Refresh',
-              onPressed: _loading
-                  ? null
-                  : () {
-                      if (_activeShare == null) {
-                        _loadShares();
-                      } else {
-                        _openDirectoryByName(_activeShare!, _currentPath);
-                      }
-                    },
-              icon: const Icon(Icons.refresh_rounded),
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: Tooltip(
+                message: 'Lock files now',
+                child: _FileCircleActionButton(
+                  isDark: isDark,
+                  onTap: _lockNow,
+                  child: const MobileFileClayIcon(
+                    kind: MobileFileIconKind.fileLock,
+                    size: 20,
+                  ),
+                ),
+              ),
             ),
           ],
         ],
       ),
       body: hosts.isEmpty
-          ? _buildPairFirstView(colors)
+          ? _buildPairFirstView(colors, isDark)
           : Stack(
               children: [
                 Column(
@@ -762,34 +809,132 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
                           separatorBuilder: (_, __) => const SizedBox(width: 8),
                           itemBuilder: (_, i) {
                             final h = hosts[i];
-                            return ChoiceChip(
-                              label: Text('${h.name} (${h.permissionDisplayLabel})'),
-                              selected: _selectedHost?.id == h.id,
-                              onSelected: (_) {
-                                setState(() => _selectedHost = h);
-                                _evaluateHostSecurityAndLoad();
-                              },
+                            final active = _selectedHost?.id == h.id;
+                            return TappableScale(
+                              child: GestureDetector(
+                                onTap: () {
+                                  setState(() => _selectedHost = h);
+                                  _evaluateHostSecurityAndLoad();
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 7),
+                                  decoration: BoxDecoration(
+                                    color: active
+                                        ? AppColors.brand
+                                        : AppColors.cardFill(isDark),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: active
+                                          ? AppColors.brand
+                                          : AppColors.cardBorder(isDark),
+                                    ),
+                                    boxShadow: AppColors.subtleShadows(isDark),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      MobileHostClayIcon(
+                                        kind: h.hasFileAccess
+                                            ? MobileHostIconKind.pcOnline
+                                            : MobileHostIconKind.pcPending,
+                                        size: 18,
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        h.name,
+                                        style: TextStyle(
+                                          fontSize: 12.2,
+                                          fontWeight: FontWeight.w800,
+                                          color: active
+                                              ? Colors.white
+                                              : colors.onSurface,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             );
                           },
                         ),
                       ),
                     if (_activeShare != null && _sessionUnlocked) ...[
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                         child: Row(
                           children: [
-                            OutlinedButton.icon(
-                              onPressed: _navigateUp,
-                              icon: const Icon(Icons.arrow_upward_rounded, size: 16),
-                              label: Text(_currentPath.isEmpty ? 'Shares' : 'Up'),
+                            TappableScale(
+                              child: GestureDetector(
+                                onTap: _navigateUp,
+                                child: Container(
+                                  height: 44,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 13),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.cardFill(isDark),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: AppColors.cardBorder(isDark)),
+                                    boxShadow: AppColors.subtleShadows(isDark),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.arrow_upward_rounded,
+                                        size: 16,
+                                        color: AppColors.brand,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _currentPath.isEmpty ? 'Shares' : 'Up',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: colors.onSurface,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 10),
                             Expanded(
-                              child: TextField(
-                                onChanged: (v) => setState(() => _query = v),
-                                decoration: const InputDecoration(
-                                  hintText: 'Filter files or folders...',
-                                  prefixIcon: Icon(Icons.search_rounded, size: 17),
+                              child: Container(
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: AppColors.cardFill(isDark),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: AppColors.cardBorder(isDark)),
+                                  boxShadow: AppColors.subtleShadows(isDark),
+                                ),
+                                child: TextField(
+                                  onChanged: (v) => setState(() => _query = v),
+                                  style: const TextStyle(
+                                      fontSize: 13, fontWeight: FontWeight.w600),
+                                  decoration: InputDecoration(
+                                    hintText: 'Filter files or folders...',
+                                    hintStyle: TextStyle(
+                                      fontSize: 12.5,
+                                      color: colors.onSurfaceVariant
+                                          .withValues(alpha: 0.72),
+                                    ),
+                                    prefixIcon: Icon(
+                                      Icons.search_rounded,
+                                      size: 18,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(vertical: 11),
+                                    isDense: true,
+                                  ),
                                 ),
                               ),
                             ),
@@ -801,18 +946,23 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
                       child: !_securityInitialized
                           ? const Center(child: PrinterPulseLoader(size: 56))
                           : (selected == null || !selected.hasFileAccess)
-                              ? _buildSecureAccessRequiredView(selected, colors)
+                              ? _buildSecureAccessRequiredView(
+                                  selected, colors, isDark)
                               : !_sessionUnlocked
-                                  ? _buildPinUnlockView(selected, colors)
+                                  ? _buildPinUnlockView(
+                                      selected, colors, isDark)
                                   : _loading
                                       ? const Center(
                                           child: PrinterPulseLoader(size: 56))
                                       : _error != null
-                                          ? _buildErrorView(colors)
+                                          ? _buildErrorView(colors, isDark)
                                           : _activeShare == null
-                                              ? _buildSharesList(colors)
+                                              ? _buildSharesList(
+                                                  colors, isDark)
                                               : _buildEntriesList(
-                                                  filteredEntries, colors),
+                                                  filteredEntries,
+                                                  colors,
+                                                  isDark),
                     ),
                   ],
                 ),
@@ -826,152 +976,182 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
     );
   }
 
-  Widget _buildPairFirstView(ColorScheme colors) => Center(
-        child: Padding(
+  Widget _buildPairFirstView(ColorScheme colors, bool isDark) => Center(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: AppSurfaceCard(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.phonelink_lock_rounded,
-                  size: 46,
-                  color: AppColors.windowsBlue,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Pair a Windows PC First',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Scan the Standard Printer QR for printing or the Secure File Access QR for authorized folders.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: colors.onSurfaceVariant),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _scanSecureFileQr,
-                  icon: const Icon(Icons.qr_code_scanner_rounded),
-                  label: const Text('Scan QR Code'),
-                ),
-              ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: AppSurfaceCard(
+              borderRadius: 28,
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ClayIconPedestal(
+                    accent: AppColors.brand,
+                    isDark: isDark,
+                    child: const MobileFileClayIcon(
+                      kind: MobileFileIconKind.pcPairLock,
+                      size: 54,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Pair a Windows PC First',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Scan the Secure File Access QR on your Windows PC to open shared folders.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.8,
+                      color: colors.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  _FilePrimaryButton(
+                    iconWidget: const MobileAnimated3dQrIcon(size: 20),
+                    label: 'Scan QR Code',
+                    onTap: _scanSecureFileQr,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       );
 
-  Widget _buildSecureAccessRequiredView(PrintHost? host, ColorScheme colors) {
+  Widget _buildSecureAccessRequiredView(
+      PrintHost? host, ColorScheme colors, bool isDark) {
     final reason = host == null
-        ? 'Select a Windows host first.'
+        ? 'Select a paired PC first.'
         : host.isBlocked
-            ? 'This device has been blocked by the Windows administrator.'
+            ? 'Blocked by the Windows administrator.'
             : !host.fileSharingEnabled
-                ? 'File sharing is turned OFF on "${host.name}". Normal printing still works.'
+                ? 'File sharing is turned off on "${host.name}". Normal printing still works.'
                 : host.permissionLevel == 'PrintOnly'
-                    ? '"${host.name}" is paired with Print Only permission. To access shared folders, scan a single-use Secure File Access QR generated by the Windows Administrator.'
-                    : 'File access authorization for "${host.name}" has expired.';
+                    ? '"${host.name}" is set to Print Only. Scan a Secure File Access QR on Windows to browse folders.'
+                    : 'Access for "${host.name}" expired. Scan a new Secure File Access QR.';
 
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: AppSurfaceCard(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.indigoAccent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: AppSurfaceCard(
+            borderRadius: 28,
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ClayIconPedestal(
+                  accent: AppColors.success,
+                  isDark: isDark,
+                  child: const MobileFileClayIcon(
+                    kind: MobileFileIconKind.securityShield,
+                    size: 54,
+                  ),
                 ),
-                child: const Icon(
-                  Icons.verified_user_rounded,
-                  size: 38,
-                  color: AppColors.indigoAccent,
+                const SizedBox(height: 16),
+                const Text(
+                  'Secure File Access Required',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                 ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Secure File Access Required',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                reason,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: colors.onSurfaceVariant,
-                  height: 1.45,
+                const SizedBox(height: 8),
+                Text(
+                  reason,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.8,
+                    color: colors.onSurfaceVariant,
+                    height: 1.45,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              if (host == null || !host.isBlocked)
-                FilledButton.icon(
-                  onPressed: _scanSecureFileQr,
-                  icon: const Icon(Icons.qr_code_scanner_rounded),
-                  label: const Text('Scan Secure File Access QR'),
-                ),
-            ],
+                if (host == null || !host.isBlocked) ...[
+                  const SizedBox(height: 20),
+                  _FilePrimaryButton(
+                    iconWidget: const MobileAnimated3dQrIcon(size: 20),
+                    label: 'Scan Secure File Access QR',
+                    onTap: _scanSecureFileQr,
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildPinUnlockView(PrintHost host, ColorScheme colors) {
+  Widget _buildPinUnlockView(
+      PrintHost host, ColorScheme colors, bool isDark) {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
           child: AppSurfaceCard(
-            padding: const EdgeInsets.all(22),
+            borderRadius: 28,
+            padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.brand.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.lock_rounded,
-                    size: 34,
-                    color: AppColors.brand,
+                _ClayIconPedestal(
+                  accent: AppColors.brand,
+                  isDark: isDark,
+                  child: const MobileFileClayIcon(
+                    kind: MobileFileIconKind.fileLock,
+                    size: 52,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 Text(
                   _hasFilePin ? 'Unlock Shared Files' : 'Set File Access PIN',
                   style: const TextStyle(
-                      fontSize: 17.5, fontWeight: FontWeight.w800),
+                      fontSize: 18, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   _hasFilePin
-                      ? 'Auto-locks after ${host.sessionTimeoutMinutes} min of inactivity. Normal printing never requires this PIN.'
-                      : 'Create a 4–8 digit File Access PIN to unlock authorized folders on ${host.name}.',
+                      ? 'Auto-locks after ${host.sessionTimeoutMinutes} min • Printing never asks for PIN'
+                      : 'Create a 4–8 digit PIN to protect folders on ${host.name}.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
+                  style: TextStyle(
+                    fontSize: 12.3,
+                    color: colors.onSurfaceVariant,
+                    height: 1.4,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (_hasFilePin)
-                  TextField(
-                    controller: _pinCtrl,
-                    keyboardType: TextInputType.number,
-                    obscureText: true,
-                    maxLength: 8,
-                    onSubmitted: (_) => _unlockWithPin(),
-                    decoration: const InputDecoration(
-                      labelText: 'File Access PIN',
-                      counterText: '',
-                      prefixIcon: Icon(Icons.pin_rounded),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.darkInputFill
+                          : AppColors.lightInputFill,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.cardBorder(isDark)),
+                    ),
+                    child: TextField(
+                      controller: _pinCtrl,
+                      keyboardType: TextInputType.number,
+                      obscureText: true,
+                      maxLength: 8,
+                      onSubmitted: (_) => _unlockWithPin(),
+                      decoration: const InputDecoration(
+                        labelText: 'File Access PIN',
+                        counterText: '',
+                        prefixIcon: Icon(Icons.pin_rounded, size: 19),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      ),
                     ),
                   ),
                 if (_pinError != null) ...[
@@ -982,31 +1162,36 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
                     style: const TextStyle(
                       color: AppColors.danger,
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _unlockWithPin,
-                    icon: Icon(
+                const SizedBox(height: 16),
+                _FilePrimaryButton(
+                  icon:
                       _hasFilePin ? Icons.lock_open_rounded : Icons.pin_rounded,
-                      size: 17,
-                    ),
-                    label: Text(
-                        _hasFilePin ? 'Unlock with PIN' : 'Create File PIN'),
-                  ),
+                  label: _hasFilePin ? 'Unlock with PIN' : 'Create File PIN',
+                  onTap: _unlockWithPin,
                 ),
                 if (_hasFilePin && _biometricsAvailable) ...[
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _unlockWithBiometrics,
-                      icon: const Icon(Icons.fingerprint_rounded, size: 19),
-                      label: const Text('Unlock with Biometrics'),
+                  TappableScale(
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        onPressed: _unlockWithBiometrics,
+                        icon: const Icon(Icons.fingerprint_rounded, size: 19),
+                        label: const Text(
+                          'Unlock with Biometrics',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1018,153 +1203,186 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
     );
   }
 
-  Widget _buildErrorView(ColorScheme colors) => Center(
+  Widget _buildErrorView(ColorScheme colors, bool isDark) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: AppSurfaceCard(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.cloud_off_rounded,
-                    size: 38, color: AppColors.danger),
-                const SizedBox(height: 10),
-                Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: colors.onSurfaceVariant),
-                ),
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: _activeShare == null
-                      ? _loadShares
-                      : () => _openDirectoryByName(_activeShare!, _currentPath),
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
-                  label: const Text('Retry'),
-                ),
-              ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: AppSurfaceCard(
+              borderRadius: 28,
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ClayIconPedestal(
+                    accent: AppColors.danger,
+                    isDark: isDark,
+                    child: const MobileFileClayIcon(
+                      kind: MobileFileIconKind.offlineError,
+                      size: 50,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  _FilePrimaryButton(
+                    icon: Icons.refresh_rounded,
+                    label: 'Retry',
+                    onTap: _activeShare == null
+                        ? _loadShares
+                        : () =>
+                            _openDirectoryByName(_activeShare!, _currentPath),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       );
 
-  Widget _buildSharesList(ColorScheme colors) {
+  Widget _buildSharesList(ColorScheme colors, bool isDark) {
     if (_shares.isEmpty) {
-      return Center(
-        child: Padding(
+      return RefreshIndicator(
+        onRefresh: _loadShares,
+        color: AppColors.brand,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(24),
-          child: AppSurfaceCard(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.folder_off_rounded,
-                    size: 40, color: AppColors.windowsBlue),
-                const SizedBox(height: 10),
-                const Text(
-                  'No Authorized Folders Assigned',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Add folders for this device under Security & Access Control in NitroQ Host on Windows, then tap Refresh.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: colors.onSurfaceVariant),
-                ),
-              ],
+          children: [
+            const SizedBox(height: 40),
+            AppSurfaceCard(
+              borderRadius: 28,
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ClayIconPedestal(
+                    accent: AppColors.brand,
+                    isDark: isDark,
+                    child: const MobileFileClayIcon(
+                      kind: MobileFileIconKind.emptyFolder,
+                      size: 52,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'No Authorized Folders Yet',
+                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Share a folder in NitroQ Host on Windows, then pull down to refresh.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: colors.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       );
     }
 
     return RefreshIndicator(
       onRefresh: _loadShares,
+      color: AppColors.brand,
+      backgroundColor: AppColors.cardFill(isDark),
       child: ListView.separated(
-        padding: const EdgeInsets.all(16),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         itemCount: _shares.length,
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (context, i) {
           final share = _shares[i];
-          return InkWell(
-            onTap: () => _openDirectory(share),
-            borderRadius: BorderRadius.circular(18),
-            child: AppSurfaceCard(
-              padding: const EdgeInsets.all(15),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(11),
-                    decoration: BoxDecoration(
-                      color: AppColors.windowsBlue.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
+          final writable =
+              share.canWrite && (_selectedHost?.canWriteFiles ?? false);
+          return TappableScale(
+            child: GestureDetector(
+              onTap: () => _openDirectory(share),
+              child: AppSurfaceCard(
+                borderRadius: 22,
+                padding: const EdgeInsets.all(15),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: (writable
+                                ? AppColors.brand
+                                : const Color(0xFFFF9200))
+                            .withValues(alpha: isDark ? 0.16 : 0.10),
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      alignment: Alignment.center,
+                      child: MobileFileClayIcon(
+                        kind: writable
+                            ? MobileFileIconKind.folderReadWrite
+                            : MobileFileIconKind.sharedFolder,
+                        size: 34,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.folder_shared_rounded,
-                      color: AppColors.windowsBlue,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                share.name,
-                                style: const TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  share.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: (share.canWrite &&
-                                            (_selectedHost?.canWriteFiles ??
-                                                false)
-                                        ? AppColors.indigoAccent
-                                        : AppColors.success)
-                                    .withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(999),
+                              const SizedBox(width: 8),
+                              ShadBadge(
+                                label: writable ? 'Read & Write' : 'Read Only',
+                                accent: writable
+                                    ? AppColors.brand
+                                    : AppColors.success,
                               ),
-                              child: Text(
-                                share.canWrite &&
-                                        (_selectedHost?.canWriteFiles ?? false)
-                                    ? 'Read & Write'
-                                    : 'Read Only',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: share.canWrite &&
-                                          (_selectedHost?.canWriteFiles ??
-                                              false)
-                                      ? AppColors.indigoAccent
-                                      : AppColors.success,
-                                ),
+                            ],
+                          ),
+                          if (share.description.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              share.description,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.onSurfaceVariant,
                               ),
                             ),
                           ],
-                        ),
-                        if (share.description.isNotEmpty)
-                          Text(
-                            share.description,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const Icon(Icons.chevron_right_rounded),
-                ],
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -1173,132 +1391,331 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
     );
   }
 
-  Widget _buildEntriesList(List<AgentFileItem> items, ColorScheme colors) {
+  Widget _buildEntriesList(
+      List<AgentFileItem> items, ColorScheme colors, bool isDark) {
     if (items.isEmpty) {
-      return Center(
-        child: Text(
-          'This folder is empty.',
-          style: TextStyle(
-            color: colors.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
-          ),
+      return RefreshIndicator(
+        onRefresh: () => _openDirectoryByName(_activeShare!, _currentPath),
+        color: AppColors.brand,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(24),
+          children: [
+            const SizedBox(height: 40),
+            AppSurfaceCard(
+              borderRadius: 28,
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ClayIconPedestal(
+                    accent: AppColors.brand,
+                    isDark: isDark,
+                    child: const MobileFileClayIcon(
+                      kind: MobileFileIconKind.emptyFolder,
+                      size: 50,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'This folder is empty.',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                  ),
+                  if (_activeShareCanWrite) ...[
+                    const SizedBox(height: 16),
+                    _FilePrimaryButton(
+                      iconWidget: const MobileFileClayIcon(
+                        kind: MobileFileIconKind.uploadFile,
+                        size: 20,
+                      ),
+                      label: 'Upload File to PC',
+                      onTap: _uploadFile,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       );
     }
 
     return RefreshIndicator(
       onRefresh: () => _openDirectoryByName(_activeShare!, _currentPath),
+      color: AppColors.brand,
+      backgroundColor: AppColors.cardFill(isDark),
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 26),
         itemCount: items.length,
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (context, i) {
           final item = items[i];
-          return InkWell(
-            onTap: item.isDirectory
-                ? () => _openDirectoryByName(_activeShare!, item.relativePath)
-                : () => _downloadAndPrint(item),
-            borderRadius: BorderRadius.circular(16),
-            child: AppSurfaceCard(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              borderRadius: 16,
-              child: Row(
-                children: [
-                  Icon(
-                    item.isDirectory
-                        ? Icons.folder_rounded
-                        : (item.extension == 'pdf'
-                            ? Icons.picture_as_pdf_rounded
-                            : Icons.insert_drive_file_rounded),
-                    color: item.isDirectory
-                        ? AppColors.windowsBlue
-                        : (item.extension == 'pdf'
-                            ? AppColors.danger
-                            : AppColors.brand),
-                    size: 24,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+          return TappableScale(
+            child: GestureDetector(
+              onTap: item.isDirectory
+                  ? () => _openDirectoryByName(_activeShare!, item.relativePath)
+                  : () => _downloadAndPrint(item),
+              child: AppSurfaceCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                borderRadius: 18,
+                child: Row(
+                  children: [
+                    if (item.isDirectory)
+                      const MobileFileClayIcon(
+                        kind: MobileFileIconKind.sharedFolder,
+                        size: 38,
+                      )
+                    else
+                      MobileDocTypeBadge(
+                        fileName: item.name,
+                        size: 38,
+                      ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          item.isDirectory
-                              ? 'Folder'
-                              : _fmtSize(item.sizeBytes),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: colors.onSurfaceVariant,
+                          const SizedBox(height: 2),
+                          Text(
+                            item.isDirectory
+                                ? 'Folder'
+                                : _fmtSize(item.sizeBytes),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  if (!item.isDirectory || _activeShareCanWrite)
-                    AppActionMenuButton<String>(
-                      items: [
-                        if (item.isDirectory)
-                          const AppActionMenuItem(
-                            value: 'open',
-                            label: 'Open Folder',
-                            icon: Icons.folder_open_rounded,
-                            iconColor: AppColors.windowsBlue,
-                          ),
-                        if (!item.isDirectory) ...const [
-                          AppActionMenuItem(
-                            value: 'print',
-                            label: 'Print Document',
-                            icon: Icons.print_rounded,
-                            iconColor: AppColors.brand,
-                          ),
-                          AppActionMenuItem(
-                            value: 'save',
-                            label: 'Download / Save Copy',
-                            icon: Icons.download_rounded,
-                            iconColor: AppColors.windowsBlue,
-                          ),
+                    if (!item.isDirectory || _activeShareCanWrite)
+                      AppActionMenuButton<String>(
+                        items: [
+                          if (item.isDirectory)
+                            const AppActionMenuItem(
+                              value: 'open',
+                              label: 'Open Folder',
+                              icon: Icons.folder_open_rounded,
+                              iconColor: AppColors.windowsBlue,
+                            ),
+                          if (!item.isDirectory) ...[
+                            if (widget.onPreviewDocument != null)
+                              const AppActionMenuItem(
+                                value: 'preview',
+                                label: 'Preview File',
+                                icon: Icons.visibility_rounded,
+                                iconColor: AppColors.brandSky,
+                              ),
+                            const AppActionMenuItem(
+                              value: 'print',
+                              label: 'Print Document',
+                              icon: Icons.print_rounded,
+                              iconColor: AppColors.brand,
+                            ),
+                            const AppActionMenuItem(
+                              value: 'save',
+                              label: 'Download / Save Copy',
+                              icon: Icons.download_rounded,
+                              iconColor: AppColors.windowsBlue,
+                            ),
+                          ],
+                          if (_activeShareCanWrite) ...const [
+                            AppActionMenuItem(
+                              value: 'rename',
+                              label: 'Rename',
+                              icon: Icons.drive_file_rename_outline_rounded,
+                            ),
+                            AppActionMenuItem(
+                              value: 'delete',
+                              label: 'Delete',
+                              icon: Icons.delete_outline_rounded,
+                              isDestructive: true,
+                            ),
+                          ],
                         ],
-                        if (_activeShareCanWrite) ...const [
-                          AppActionMenuItem(
-                            value: 'rename',
-                            label: 'Rename',
-                            icon: Icons.drive_file_rename_outline_rounded,
-                          ),
-                          AppActionMenuItem(
-                            value: 'delete',
-                            label: 'Delete',
-                            icon: Icons.delete_outline_rounded,
-                            isDestructive: true,
-                          ),
-                        ],
-                      ],
-                      onSelected: (choice) {
-                        if (choice == 'open') {
-                          _openDirectoryByName(_activeShare!, item.relativePath);
-                        }
-                        if (choice == 'print') _downloadAndPrint(item);
-                        if (choice == 'save') _downloadAndSave(item);
-                        if (choice == 'rename') _renameEntry(item);
-                        if (choice == 'delete') _deleteEntry(item);
-                      },
-                    )
-                  else
-                    const Icon(Icons.chevron_right_rounded, size: 20),
-                ],
+                        onSelected: (choice) {
+                          if (choice == 'open') {
+                            _openDirectoryByName(
+                                _activeShare!, item.relativePath);
+                          }
+                          if (choice == 'preview') {
+                            _downloadAndPrint(item, previewOnly: true);
+                          }
+                          if (choice == 'print') _downloadAndPrint(item);
+                          if (choice == 'save') _downloadAndSave(item);
+                          if (choice == 'rename') _renameEntry(item);
+                          if (choice == 'delete') _deleteEntry(item);
+                        },
+                      )
+                    else
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: colors.onSurfaceVariant,
+                      ),
+                  ],
+                ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _FileCircleActionButton extends StatelessWidget {
+  const _FileCircleActionButton({
+    required this.isDark,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool isDark;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TappableScale(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.cardFill(isDark),
+            border: Border.all(color: AppColors.cardBorder(isDark)),
+            boxShadow: AppColors.subtleShadows(isDark),
+          ),
+          alignment: Alignment.center,
+          child: Opacity(
+            opacity: onTap == null ? 0.45 : 1.0,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ClayIconPedestal extends StatelessWidget {
+  const _ClayIconPedestal({
+    required this.accent,
+    required this.isDark,
+    required this.child,
+  });
+
+  final Color accent;
+  final bool isDark;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 78,
+      height: 78,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? [
+                  accent.withValues(alpha: 0.22),
+                  accent.withValues(alpha: 0.08),
+                ]
+              : [
+                  accent.withValues(alpha: 0.14),
+                  accent.withValues(alpha: 0.04),
+                ],
+        ),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.white.withValues(alpha: 0.85),
+        ),
+      ),
+      alignment: Alignment.center,
+      child: child,
+    );
+  }
+}
+
+class _FilePrimaryButton extends StatelessWidget {
+  const _FilePrimaryButton({
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.iconWidget,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final Widget? iconWidget;
+
+  @override
+  Widget build(BuildContext context) {
+    return TappableScale(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF3282FF), Color(0xFF1745DF)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF1745DF).withValues(alpha: 0.26),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          alignment: Alignment.center,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (iconWidget != null)
+                  iconWidget!
+                else if (icon != null)
+                  Icon(icon, size: 18, color: Colors.white),
+                if (iconWidget != null || icon != null)
+                  const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

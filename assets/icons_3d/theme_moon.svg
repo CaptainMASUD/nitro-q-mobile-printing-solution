@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+      <linearGradient id="moon" x1="14" y1="12" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+    <stop offset="0%" stop-color="#9BB1FF"/>
+    <stop offset="100%" stop-color="#5D74EB"/>
+  </linearGradient>
+
+  </defs>
+    <path d="M40.5 14C30.3 15.1 22.8 23.7 23.2 34C23.6 44.3 31.8 52.3 42 52.3C46.1 52.3 49.9 50.9 53 48.5C47.8 53.1 40.8 55.6 33.4 54.8C21.1 53.5 11.7 43 12 30.6C12.3 19.3 20.6 10 31.7 8.4C35 7.9 38 8.3 40.5 14Z" fill="url(#moon)"/>
+
+</svg>

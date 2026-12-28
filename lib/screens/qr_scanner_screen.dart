@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/pairing_qr_payload.dart';
-import '../theme/app_theme.dart';
-import '../widgets/app_ui_kit.dart';
+import '../widgets/nitro_mobile_artwork.dart';
 
 class QrScanResult {
   const QrScanResult({
@@ -69,9 +68,19 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         backgroundColor: Colors.black.withValues(alpha: 0.45),
         foregroundColor: Colors.white,
         elevation: 0,
-        title: const Text(
-          'Scan Host QR Code',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MobileAnimated3dQrIcon(size: 24),
+            SizedBox(width: 9),
+            Flexible(
+              child: Text(
+                'Scan Host QR Code',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17.5),
+              ),
+            ),
+          ],
         ),
         actions: [
           ValueListenableBuilder<MobileScannerState>(
@@ -79,20 +88,59 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             builder: (context, state, _) {
               final torchOn = state.torchState == TorchState.on;
               final available = state.torchState != TorchState.unavailable;
-              return IconButton(
-                tooltip: torchOn ? 'Turn off flash' : 'Turn on flash',
-                onPressed: available ? _controller.toggleTorch : null,
-                icon: Icon(
-                  torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-                  color: torchOn ? const Color(0xFFFACC15) : Colors.white,
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Tooltip(
+                  message: torchOn ? 'Turn off flash' : 'Turn on flash',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: available ? _controller.toggleTorch : null,
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.14),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Icon(
+                        torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                        size: 19,
+                        color: torchOn ? const Color(0xFFFACC15) : Colors.white,
+                      ),
+                    ),
+                  ),
                 ),
               );
             },
           ),
-          IconButton(
-            tooltip: 'Switch camera',
-            onPressed: _controller.switchCamera,
-            icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Tooltip(
+              message: 'Switch camera',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _controller.switchCamera,
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.22),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.cameraswitch_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -120,11 +168,9 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const HeroIconBadge(
-                          icon: Icons.videocam_off_rounded,
-                          size: 92,
-                          color: AppColors.danger,
-                          badgeIcon: Icons.settings_rounded,
+                        const MobileHostClayIcon(
+                          kind: MobileHostIconKind.qrScan,
+                          size: 74,
                         ),
                         const SizedBox(height: 16),
                         const Text(

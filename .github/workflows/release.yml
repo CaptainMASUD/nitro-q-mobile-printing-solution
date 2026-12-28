@@ -1,0 +1,181 @@
+name: NitroQ Release (Android + Windows + Website Sync)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.0.1)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      build: ${{ steps.ver.outputs.build }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        shell: bash
+        run: |
+          RAW=$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}')
+          VERSION="${RAW%%+*}"
+          BUILD="${RAW#*+}"
+          if [ "$BUILD" = "$RAW" ]; then BUILD="1"; fi
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then TAG="v$VERSION"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Building NitroQ $TAG (version=$VERSION build=$BUILD)"
+
+  build-android:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.x'
+          channel: 'stable'
+      - name: Restore Android Keystore (if secrets configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "Android signing keystore configured."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; building with project default signing config."
+          fi
+      - run: flutter pub get
+      - name: Build Android Release APK
+        run: |
+          flutter build apk --release \
+            --dart-define=NITROQ_APP_VERSION=${{ needs.meta.outputs.version }} \
+            --dart-define=NITROQ_APP_BUILD=${{ needs.meta.outputs.build }}
+          cp build/app/outputs/flutter-apk/app-release.apk NitroQ-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nitroq-android
+          path: NitroQ-Android.apk
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.x'
+          channel: 'stable'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install Inno Setup (if missing)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - run: flutter pub get
+      - name: Build Flutter Desktop Web UI + Windows Agent + Installer
+        shell: pwsh
+        run: |
+          flutter build web -t lib\main_desktop.dart --release --no-web-resources-cdn `
+            --dart-define=NITROQ_APP_VERSION=${{ needs.meta.outputs.version }} `
+            --dart-define=NITROQ_APP_BUILD=${{ needs.meta.outputs.build }}
+          .\windows_agent\installer\build_bundle.ps1 -SkipFlutterBuild
+          if (-not (Test-Path ".\windows_agent\installer\output\NitroQSetup.exe")) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            & $iscc "/DMyAppVersion=${{ needs.meta.outputs.version }}" ".\windows_agent\installer\UniversalPrintSetup.iss"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nitroq-windows
+          path: windows_agent/installer/output/NitroQSetup.exe
+
+  publish-release:
+    needs: [meta, build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Generate latest.json manifest
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const notes = fs.existsSync("release_notes.json")
+              ? JSON.parse(fs.readFileSync("release_notes.json", "utf8"))
+              : {};
+            const version = "${{ needs.meta.outputs.version }}";
+            const build = Number("${{ needs.meta.outputs.build }}");
+            const repo = "${{ github.repository }}";
+            const base = `https://github.com/${repo}/releases/latest/download`;
+            const manifest = {
+              version,
+              build,
+              releasedAt: new Date().toISOString(),
+              title: notes.title || `NitroQ v${version}`,
+              summary: notes.summary || "",
+              features: Array.isArray(notes.features) ? notes.features : [],
+              releasePageUrl: `https://github.com/${repo}/releases/latest`,
+              android: {
+                url: `${base}/NitroQ-Android.apk`,
+                fileName: "NitroQ-Android.apk",
+                version,
+                build
+              },
+              windows: {
+                url: `${base}/NitroQSetup.exe`,
+                fileName: "NitroQSetup.exe",
+                version,
+                build
+              }
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
+          '
+          cat latest.json
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: NitroQ v${{ needs.meta.outputs.version }}
+          files: |
+            artifacts/nitroq-android/NitroQ-Android.apk
+            artifacts/nitroq-windows/NitroQSetup.exe
+            latest.json
+          generate_release_notes: true
+      - name: Trigger Vercel Website Refresh (optional)
+        env:
+          VERCEL_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$VERCEL_HOOK" ]; then
+            curl -fsSL -X POST "$VERCEL_HOOK" > /dev/null
+            echo "Triggered Vercel deploy hook."
+          else
+            echo "VERCEL_DEPLOY_HOOK_URL not set; Vercel will auto-refresh via ISR within 5 minutes."
+          fi

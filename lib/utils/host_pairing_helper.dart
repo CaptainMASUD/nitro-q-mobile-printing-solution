@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_glass_popup.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
+import '../widgets/nitro_mobile_artwork.dart';
 
 class HostPairingHelper {
   const HostPairingHelper._();
@@ -167,6 +168,10 @@ class HostPairingHelper {
           cancelLabel: 'Close',
           confirmLabel: 'Edit / Retry',
           icon: Icons.qr_code_scanner_rounded,
+          iconWidget: const MobileHostClayIcon(
+            kind: MobileHostIconKind.qrScan,
+            size: 30,
+          ),
           accentColor: AppColors.danger,
         ),
       );
@@ -486,7 +491,6 @@ class HostPairingHelper {
       builder: (dlgCtx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          final colors = Theme.of(ctx).colorScheme;
 
           Future<void> submit() async {
             String targetHost;
@@ -621,8 +625,12 @@ class HostPairingHelper {
 
           return AppGlassDialog(
             title: 'Pair Windows PC',
-            subtitle: 'TLS Pinned Device Pairing',
+            subtitle: 'Secure PC pairing',
             icon: Icons.key_rounded,
+            iconWidget: const MobileHostClayIcon(
+              kind: MobileHostIconKind.pairingKey,
+              size: 26,
+            ),
             accentColor: AppColors.windowsBlue,
             content: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -630,38 +638,46 @@ class HostPairingHelper {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment<bool>(
-                          value: false,
-                          icon: Icon(Icons.pin_outlined, size: 16),
-                          label: Text(
-                            'IP + PIN',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF131A2E)
+                          : const Color(0xFFE7ECF8),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.cardBorder(isDark),
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _PairModeTab(
+                            label: 'IP + PIN',
+                            icon: Icons.pin_outlined,
+                            selected: !useLinkMode,
+                            enabled: !pairing,
+                            onTap: () => setDlgState(() {
+                              useLinkMode = false;
+                              statusError = '';
+                            }),
                           ),
                         ),
-                        ButtonSegment<bool>(
-                          value: true,
-                          icon: Icon(Icons.link_rounded, size: 16),
-                          label: Text(
-                            'QR / Link',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: _PairModeTab(
+                            label: 'QR / Link',
+                            icon: Icons.link_rounded,
+                            selected: useLinkMode,
+                            enabled: !pairing,
+                            onTap: () => setDlgState(() {
+                              useLinkMode = true;
+                              statusError = '';
+                            }),
                           ),
                         ),
                       ],
-                      selected: {useLinkMode},
-                      onSelectionChanged: pairing
-                          ? null
-                          : (val) => setDlgState(() {
-                                useLinkMode = val.first;
-                                statusError = '';
-                              }),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -719,14 +735,6 @@ class HostPairingHelper {
                             EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Check NitroQ Host on Windows for IP & PIN.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
                   ] else ...[
                     SizedBox(
                       width: double.infinity,
@@ -749,7 +757,12 @@ class HostPairingHelper {
                             borderRadius: BorderRadius.circular(13),
                           ),
                         ),
-                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                        icon: const MobileButtonClayBadge(
+                          child: MobileHostClayIcon(
+                            kind: MobileHostIconKind.qrScan,
+                            size: 16,
+                          ),
+                        ),
                         label: const Text(
                           'Open Camera to Scan QR',
                           style: TextStyle(fontWeight: FontWeight.w700),
@@ -820,25 +833,62 @@ class HostPairingHelper {
                 const SizedBox(width: 10),
                 Expanded(
                   flex: 3,
-                  child: FilledButton.icon(
-                    onPressed: pairing ? null : submit,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
+                  child: Container(
+                    height: 44,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF0D56DF), Color(0xFF003EB8)],
                       ),
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: [
+                        BoxShadow(
+                          color:
+                              const Color(0xFF0040C0).withValues(alpha: 0.24),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
-                    icon: pairing
-                        ? const InlineSpinner(size: 16, color: Colors.white)
-                        : const Icon(Icons.lock_open_rounded, size: 17),
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        pairing ? 'Pairing...' : 'Pair Securely',
-                        maxLines: 1,
-                        softWrap: false,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: pairing ? null : submit,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              pairing
+                                  ? const InlineSpinner(
+                                      size: 16,
+                                      color: Colors.white,
+                                    )
+                                  : const Icon(
+                                      Icons.lock_open_rounded,
+                                      size: 17,
+                                      color: Colors.white,
+                                    ),
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    pairing ? 'Pairing...' : 'Pair Securely',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -934,5 +984,76 @@ class HostPairingHelper {
       ),
     );
     return confirmed == true;
+  }
+}
+
+class _PairModeTab extends StatelessWidget {
+  const _PairModeTab({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).colorScheme;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? onTap : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? (isDark ? const Color(0xFF212B49) : Colors.white)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: (isDark ? Colors.black : const Color(0xFF6B7AA8))
+                        .withValues(alpha: isDark ? 0.24 : 0.14),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : const [],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: selected ? colors.primary : colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? colors.onSurface : colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

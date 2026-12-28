@@ -7,6 +7,8 @@ import '../utils/host_pairing_helper.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_transitions.dart';
 import '../widgets/app_ui_kit.dart';
+import '../widgets/nitro_mobile_artwork.dart';
+import '../widgets/shadcn_controls.dart';
 
 /// Full-screen form for adding or editing a Windows Print Host, matching the
 /// spacious layout of [EditWindowsPrinterScreen] and [EditIppPrinterScreen].
@@ -200,9 +202,12 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
         title: RepaintBoundary(
           child: BrandedAppBarTitle(
             icon: Icons.dns_rounded,
+            iconWidget: const MobileHostClayIcon(
+              kind: MobileHostIconKind.pcOnline,
+              size: 24,
+            ),
             title: isEdit ? 'Edit Print Host' : 'Add Print Host',
             subtitle: 'Windows PC Connection',
-            gradient: const [AppColors.windowsBlue, AppColors.windowsSky],
           ),
         ),
       ),
@@ -230,18 +235,27 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                           Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(8),
+                                width: 42,
+                                height: 42,
                                 decoration: BoxDecoration(
-                                  color: AppColors.windowsBlue.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.06)
+                                      : const Color(0xFFE7EEFC)
+                                          .withValues(alpha: 0.85),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: AppColors.cardBorder(isDark),
+                                    width: 0.85,
+                                  ),
                                 ),
-                                child: const Icon(
-                                  Icons.qr_code_scanner_rounded,
-                                  color: AppColors.windowsBlue,
-                                  size: 18,
+                                child: const Center(
+                                  child: MobileHostClayIcon(
+                                    kind: MobileHostIconKind.qrScan,
+                                    size: 26,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -251,7 +265,7 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                                     ),
                                     Text(
-                                      'Fill IP, certificate, and token automatically',
+                                      'Auto-fill via QR or PIN',
                                       style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
                                     ),
                                   ],
@@ -410,21 +424,46 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text(
-                                'Secure HTTPS connection',
-                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                              ),
-                              subtitle: const Padding(
-                                padding: EdgeInsets.only(top: 3),
-                                child: Text(
-                                  'Verifies your PC identity using certificate pinning.',
-                                  style: TextStyle(fontSize: 12, height: 1.3),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setState(() => _secure = !_secure),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Secure HTTPS connection',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Verify PC certificate',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    ShadSwitch(
+                                      value: _secure,
+                                      semanticsLabel: 'Secure HTTPS connection',
+                                      onChanged: (value) =>
+                                          setState(() => _secure = value),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              value: _secure,
-                              onChanged: (value) => setState(() => _secure = value),
                             ),
                             AnimatedSize(
                               duration: const Duration(milliseconds: 180),
@@ -586,25 +625,46 @@ class _EditPrintHostScreenState extends State<EditPrintHostScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       flex: 2,
-                      child: FilledButton(
-                        onPressed: _saving ? null : _saveHost,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.brand,
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        height: 50,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF0D56DF), Color(0xFF003EB8)],
                           ),
-                          elevation: 0,
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF0040C0)
+                                  .withValues(alpha: 0.24),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        child: _saving
-                            ? const InlineSpinner(size: 20, color: Colors.white)
-                            : Text(
-                                isEdit ? 'Save Changes' : 'Save Host',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
-                                ),
-                              ),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: _saving ? null : _saveHost,
+                            child: Center(
+                              child: _saving
+                                  ? const InlineSpinner(
+                                      size: 20,
+                                      color: Colors.white,
+                                    )
+                                  : Text(
+                                      isEdit ? 'Save Changes' : 'Save Host',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],

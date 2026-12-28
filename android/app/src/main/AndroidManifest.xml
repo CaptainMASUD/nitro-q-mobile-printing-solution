@@ -36,7 +36,7 @@
                 <data android:scheme="universalprint" android:host="pair" />
                 <data android:scheme="universalprint" android:host="file-pair" />
             </intent-filter>
-            <!-- Share to Universal Print (PDF, Image, Text, HTML, EML, CSV, Word, Excel, Generic Document) -->
+            <!-- Share to Universal Print (PDF, Image, Text, HTML, EML, CSV, Word, Excel, Telegram, Generic Document) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -48,6 +48,10 @@
                 <data android:mimeType="message/rfc822" />
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.ms-word" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
                 <data android:mimeType="application/vnd.ms-excel" />
@@ -60,15 +64,22 @@
                 <data android:mimeType="application/x-dos_ms_excel" />
                 <data android:mimeType="application/xls" />
                 <data android:mimeType="application/x-xls" />
+                <data android:mimeType="application/download" />
+                <data android:mimeType="application/x-download" />
+                <data android:mimeType="binary/octet-stream" />
+                <data android:mimeType="application/binary" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Share multiple photos to Universal Print -->
+            <!-- Share multiple photos or documents (Telegram, Files, Gallery) to Universal Print -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- Open document directly with Universal Print -->
+            <!-- Open downloaded document directly from Chrome, Browsers, Telegram, or File Manager -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -82,6 +93,10 @@
                 <data android:mimeType="message/rfc822" />
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.ms-word" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
                 <data android:mimeType="application/vnd.ms-excel" />
@@ -94,6 +109,10 @@
                 <data android:mimeType="application/x-dos_ms_excel" />
                 <data android:mimeType="application/xls" />
                 <data android:mimeType="application/x-xls" />
+                <data android:mimeType="application/download" />
+                <data android:mimeType="application/x-download" />
+                <data android:mimeType="binary/octet-stream" />
+                <data android:mimeType="application/binary" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>

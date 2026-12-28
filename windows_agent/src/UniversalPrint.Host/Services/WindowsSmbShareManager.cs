@@ -47,6 +47,18 @@ public class WindowsSmbShareManager : ISmbShareManager
                     // Type 0 is standard Disk Drive share. 0x80000000 are special administrative shares (C$, ADMIN$, IPC$).
                     bool isSpecial = (typeVal & 0x80000000) != 0 || name.EndsWith("$");
                     string typeDesc = (typeVal & 0x80000000) != 0 ? "Administrative Share" : "Shared Folder";
+                    bool exists = Directory.Exists(path);
+                    bool isSensitiveBlocked = !isSpecial && !string.IsNullOrWhiteSpace(path)
+                        && IsSensitiveOrBroadDirectory(path, out _);
+
+                    var (accessSummary, exposesEveryone, secNote) = !isSpecial && exists
+                        ? InspectSharePermissions(name)
+                        : ("Administrative", false, null);
+
+                    if (isSensitiveBlocked)
+                    {
+                        secNote = "Sensitive OS or user-profile path is blocked from phone access.";
+                    }
 
                     shares.Add(new SharedFolderInfo
                     {
@@ -55,7 +67,11 @@ public class WindowsSmbShareManager : ISmbShareManager
                         Description = desc,
                         IsSpecial = isSpecial,
                         Type = typeDesc,
-                        Exists = Directory.Exists(path)
+                        Exists = exists,
+                        AccessSummary = accessSummary,
+                        ExposesEveryone = exposesEveryone,
+                        IsSensitiveBlocked = isSensitiveBlocked,
+                        SecurityNote = secNote
                     });
                 }
             }
@@ -85,8 +101,8 @@ public class WindowsSmbShareManager : ISmbShareManager
                     return (false, $"Target path '{path}' does not exist on disk.");
                 }
 
-                // 1. Guard against sharing system, OS, or sensitive user directories
-                if (IsSystemOrSensitiveDirectory(path, out var blockedReason))
+                // 1. Guard against sharing system, OS, reparse points, or broad user-profile directories
+                if (IsSensitiveOrBroadDirectory(path, out var blockedReason))
                 {
                     return (false, $"Security Violation: {blockedReason}");
                 }
@@ -237,6 +253,132 @@ public class WindowsSmbShareManager : ISmbShareManager
         }
 
         return false;
+    }
+
+    public static bool IsSensitiveOrBroadDirectory(string path, out string? reason)
+    {
+        if (IsSystemOrSensitiveDirectory(path, out reason))
+        {
+            return true;
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch
+        {
+            reason = "Path syntax is invalid.";
+            return true;
+        }
+
+        try
+        {
+            if (Directory.Exists(fullPath) && (File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0)
+            {
+                reason = "Symbolic links and junction folders are blocked for security.";
+                return true;
+            }
+        }
+        catch
+        {
+            reason = "Unable to verify folder attributes.";
+            return true;
+        }
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            var normProfile = Path.GetFullPath(userProfile).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(fullPath, normProfile, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "Sharing the entire user profile root folder is prohibited for security.";
+                return true;
+            }
+        }
+
+        var systemDrive = Path.GetPathRoot(Environment.SystemDirectory);
+        if (!string.IsNullOrWhiteSpace(systemDrive))
+        {
+            var usersRoot = Path.Combine(systemDrive, "Users").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(fullPath, usersRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "Sharing the C:\\Users directory is prohibited for security.";
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static (string AccessSummary, bool ExposesEveryone, string? SecurityNote) InspectSharePermissions(string shareName)
+    {
+        try
+        {
+            var escaped = shareName.Replace("'", "''");
+            using var searcher = new ManagementObjectSearcher(
+                $"SELECT * FROM Win32_LogicalShareSecuritySetting WHERE Name = '{escaped}'");
+            foreach (ManagementObject setting in searcher.Get())
+            {
+                var outParams = setting.InvokeMethod("GetSecurityDescriptor", null, null);
+                var returnValue = Convert.ToUInt32(outParams?["ReturnValue"] ?? 1);
+                if (returnValue != 0 || outParams?["Descriptor"] is not ManagementBaseObject descriptor)
+                    continue;
+
+                if (descriptor["DACL"] is not ManagementBaseObject[] dacl || dacl.Length == 0)
+                    continue;
+
+                var exposesEveryone = false;
+                var canWrite = false;
+                var hasAnyAllow = false;
+
+                foreach (var ace in dacl)
+                {
+                    var aceType = Convert.ToUInt32(ace["AceType"] ?? 0);
+                    if (aceType != 0) continue; // 0 = ACCESS_ALLOWED_ACE_TYPE
+                    hasAnyAllow = true;
+
+                    var mask = Convert.ToUInt32(ace["AccessMask"] ?? 0);
+                    // GENERIC_WRITE / FILE_WRITE_DATA / GENERIC_ALL / FULL SMB (0x1F01FF)
+                    if ((mask & 0x00000002) != 0 || (mask & 0x40000000) != 0 || (mask & 0x10000000) != 0 || (mask & 0x001F01FF) == 0x001F01FF)
+                    {
+                        canWrite = true;
+                    }
+
+                    if (ace["Trustee"] is ManagementBaseObject trustee)
+                    {
+                        var sidStr = trustee["SIDString"]?.ToString() ?? "";
+                        var tName = trustee["Name"]?.ToString() ?? "";
+                        if (string.Equals(sidStr, "S-1-1-0", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(tName, "Everyone", StringComparison.OrdinalIgnoreCase))
+                        {
+                            exposesEveryone = true;
+                        }
+                    }
+                }
+
+                if (!hasAnyAllow)
+                    return ("Restricted", false, null);
+
+                if (exposesEveryone)
+                {
+                    return (
+                        canWrite ? "Everyone (LAN Read & Write)" : "Everyone (LAN Read Only)",
+                        true,
+                        "Open to Everyone on your local network."
+                    );
+                }
+
+                return (canWrite ? "LAN Read & Write" : "LAN Read Only", false, null);
+            }
+        }
+        catch
+        {
+            // Fallback when non-admin WMI DACL query is unavailable
+        }
+
+        return ("Configured on Windows", false, null);
     }
 
     private static void VerifyNtfsPermissions(string path, string grantee, ShareAccessLevel accessLevel)

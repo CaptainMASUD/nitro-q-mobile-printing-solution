@@ -8,7 +8,8 @@ import '../theme/app_theme.dart';
 import 'app_glass_popup.dart';
 import 'app_loaders.dart';
 import 'app_transitions.dart';
-import 'feature_card.dart';
+import 'nitro_mobile_artwork.dart';
+import 'shadcn_controls.dart';
 
 /// Modal bottom sheet allowing users to configure copies, page range,
 /// paper size, orientation, smart presets, and smart printer selection.
@@ -28,6 +29,7 @@ class PrintOptionsSheet extends StatefulWidget {
     this.recommendedPrinterId,
     this.onSavePreset,
     this.onDeletePreset,
+    this.externalOptionsSync,
   });
 
   final SelectedDocument document;
@@ -44,12 +46,15 @@ class PrintOptionsSheet extends StatefulWidget {
   final String? recommendedPrinterId;
   final Future<void> Function(SmartPrintPreset preset)? onSavePreset;
   final Future<void> Function(String id)? onDeletePreset;
+  final ValueNotifier<PrintJobOptions?>? externalOptionsSync;
 
   @override
   State<PrintOptionsSheet> createState() => _PrintOptionsSheetState();
 }
 
 class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
+  static const String _systemPrinterKey = '__android_system_print__';
+
   int _copies = 1;
   bool _customPages = false;
   PrintPaperSize _paperSize = PrintPaperSize.a4;
@@ -59,6 +64,7 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
   PrintJobPriority _priority = PrintJobPriority.normal;
   DateTime? _scheduledAt;
   bool _previewing = false;
+  late String _selectedPrinterKey;
   final TextEditingController _rangeController = TextEditingController();
   final FocusNode _rangeFocus = FocusNode();
   final ValueNotifier<String?> _rangeError = ValueNotifier<String?>(null);
@@ -86,10 +92,46 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
             : init.pageRange;
       }
     }
+    _selectedPrinterKey = _resolveDefaultPrinterKey();
+    widget.externalOptionsSync?.addListener(_onExternalOptionsChanged);
+  }
+
+  String _resolveDefaultPrinterKey() {
+    if (widget.defaultPrinterId != null &&
+        widget.printers.any((p) => p.id == widget.defaultPrinterId)) {
+      return widget.defaultPrinterId!;
+    }
+    final ranked = _rankDestinations().ranked;
+    if (ranked.isNotEmpty) return ranked.first.id;
+    return _systemPrinterKey;
+  }
+
+  @override
+  void didUpdateWidget(covariant PrintOptionsSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selectedMissing = _selectedPrinterKey != _systemPrinterKey &&
+        !widget.printers.any((p) => p.id == _selectedPrinterKey);
+    final printersJustLoaded =
+        oldWidget.printers.isEmpty && widget.printers.isNotEmpty;
+    if (selectedMissing ||
+        (printersJustLoaded && _selectedPrinterKey == _systemPrinterKey)) {
+      _selectedPrinterKey = _resolveDefaultPrinterKey();
+    }
+  }
+
+  void _onExternalOptionsChanged() {
+    final next = widget.externalOptionsSync?.value;
+    if (next == null || !mounted) return;
+    setState(() {
+      _landscape = next.landscape;
+      _scaleMode = next.scaleMode;
+      _paperSize = next.paperSize;
+    });
   }
 
   @override
   void dispose() {
+    widget.externalOptionsSync?.removeListener(_onExternalOptionsChanged);
     _rangeController.dispose();
     _rangeFocus.dispose();
     _rangeError.dispose();
@@ -180,6 +222,21 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
     final l = dt.toLocal();
     String p(int n) => n.toString().padLeft(2, '0');
     return '${p(l.day)}/${p(l.month)} ${p(l.hour)}:${p(l.minute)}';
+  }
+
+  void _submitSelectedDestination() {
+    if (_selectedPrinterKey == _systemPrinterKey) {
+      _pickSystem();
+      return;
+    }
+    final match = widget.printers
+        .where((p) => p.id == _selectedPrinterKey)
+        .firstOrNull;
+    if (match != null) {
+      _pickPrinter(match);
+    } else {
+      _pickSystem();
+    }
   }
 
   void _pickSystem() {
@@ -438,75 +495,154 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
     final doc = widget.document;
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
+    final rankedResult = _rankDestinations();
+    final recId = rankedResult.recommendedId;
+
+    final destinationItems = <ShadSelectItem<String>>[
+      for (final printer in rankedResult.ranked)
+        () {
+          final health = widget.printerHealth[printer.id];
+          final isOnline = widget.printerOnlineStatus[printer.id];
+          final caps = health?.capabilities ?? printer.capabilities;
+          final supportsSchedule = _scheduledAt == null ||
+              (!printer.isIpp && printer.useConnector);
+          final paperSupported = caps == null ||
+              caps.supportedPaperSizes.isEmpty ||
+              caps.supportedPaperSizes.contains(_paperSize.label);
+          final isRec = printer.id == recId;
+          final hasCriticalFault = health?.hasCriticalFault == true;
+
+          final badges = <String>[
+            if (printer.id == widget.defaultPrinterId) 'Default',
+            if (isRec) 'Recommended',
+            if (printer.isFavorite && !isRec) 'Favorite',
+            if (hasCriticalFault)
+              health!.primaryAlertMessage!
+            else if (isOnline == false)
+              'Offline'
+            else if (health != null && health.activeJobs > 0)
+              '${health.activeJobs} active',
+            if (!paperSupported) '${_paperSize.label} not listed by driver',
+          ];
+
+          final baseSubtitle = printer.isIpp
+              ? '${printer.host}:${printer.port} • ${caps?.acceptsPdf == false ? 'PDF not advertised' : 'IPP PDF'}'
+              : '${printer.host} • ${printer.useConnector ? 'Windows Agent' : 'SMB Spooler'}';
+
+          final subtitle = !supportsSchedule
+              ? 'Scheduled jobs require Windows Agent'
+              : (badges.isEmpty
+                  ? baseSubtitle
+                  : '${badges.join(' • ')} • $baseSubtitle');
+
+          return ShadSelectItem<String>(
+            value: printer.id,
+            label: printer.name,
+            subtitle: subtitle,
+            iconWidget: hasCriticalFault
+                ? const MobileHostClayIcon(
+                    kind: MobileHostIconKind.toastWarning,
+                    size: 22,
+                  )
+                : MobilePrinterClayIcon(
+                    kind: printer.isIpp
+                        ? MobilePrinterIconKind.printerDeviceIpp
+                        : MobilePrinterIconKind.printerDeviceWindows,
+                    size: 24,
+                    online: isOnline != false,
+                  ),
+            icon: hasCriticalFault
+                ? Icons.warning_amber_rounded
+                : (isRec
+                    ? Icons.auto_awesome_rounded
+                    : (printer.isIpp
+                        ? Icons.print_rounded
+                        : Icons.desktop_windows_rounded)),
+          );
+        }(),
+      ShadSelectItem<String>(
+        value: _systemPrinterKey,
+        label: 'Android print service',
+        subtitle: _scheduledAt == null
+            ? 'System print spooler'
+            : 'Immediate print only',
+        iconWidget: const MobileSettingsClayIcon(
+          kind: MobileSettingsIconKind.systemPrint,
+          size: 22,
+        ),
+        icon: Icons.phone_android_rounded,
+      ),
+    ];
+
+    final activeKey = destinationItems.any((i) => i.value == _selectedPrinterKey)
+        ? _selectedPrinterKey
+        : _systemPrinterKey;
+    final selectedItem =
+        destinationItems.where((i) => i.value == activeKey).firstOrNull;
 
     return SafeArea(
       top: false,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(20, 6, 20, 24 + viewInsets),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: viewInsets),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: brand.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(Icons.print_rounded, color: brand, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Print Document',
-                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          'Adjust settings and pick a printer',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.onSurfaceVariant,
+              Flexible(
+                fit: FlexFit.loose,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const MobilePrinterClayIcon(
+                            kind: MobilePrinterIconKind.printerDeviceIpp,
+                            size: 40,
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Print Document',
+                                  style: TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  'Adjust settings and tap Print',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
               // Document banner
               AppGlassTile(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: doc.extension == 'pdf'
-                            ? const Color(0xFFEF4444).withValues(alpha: 0.12)
-                            : brand.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                    if (doc.isPhotoBatch)
+                      const MobileQuickToolIcon(
+                        kind: MobileQuickToolKind.photos,
+                        size: 38,
+                      )
+                    else
+                      MobileDocTypeBadge(
+                        fileName: doc.name,
+                        size: 38,
                       ),
-                      child: Icon(
-                        doc.isPhotoBatch
-                            ? Icons.photo_library_rounded
-                            : (doc.extension == 'pdf'
-                                ? Icons.picture_as_pdf_rounded
-                                : Icons.description_rounded),
-                        color: doc.extension == 'pdf'
-                            ? const Color(0xFFEF4444)
-                            : brand,
-                        size: 20,
-                      ),
-                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -944,161 +1080,155 @@ class _PrintOptionsSheetState extends State<PrintOptionsSheet> {
                   ],
                 ),
               ),
-              ValueListenableBuilder<String?>(
-                valueListenable: _actionError,
-                builder: (context, msg, _) {
-                  if (msg == null || msg.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.errorContainer.withValues(
-                          alpha: isDark ? 0.35 : 0.65,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: colors.error.withValues(alpha: 0.45),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.error_outline_rounded,
-                            color: colors.error,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              msg,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: isDark
-                                    ? Colors.white
-                                    : colors.onErrorContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'DESTINATION',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 11,
-                  letterSpacing: 1.2,
-                  color: colors.onSurfaceVariant,
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              if (widget.printers.isNotEmpty) ...[
-                ...() {
-                  final result = _rankDestinations();
-                  final recId = result.recommendedId;
-                  return [
-                    for (final printer in result.ranked)
-                      () {
-                        final health = widget.printerHealth[printer.id];
-                        final isOnline = widget.printerOnlineStatus[printer.id];
-                        final caps = health?.capabilities ?? printer.capabilities;
-                        final supportsSchedule = _scheduledAt == null ||
-                            (!printer.isIpp && printer.useConnector);
-                        final paperSupported = caps == null ||
-                            caps.supportedPaperSizes.isEmpty ||
-                            caps.supportedPaperSizes.contains(_paperSize.label);
-                        final isRec = printer.id == recId;
-                        final hasCriticalFault =
-                            health?.hasCriticalFault == true;
-                        final dimCard = !supportsSchedule ||
-                            isOnline == false ||
-                            hasCriticalFault;
-
-                        final badges = <String>[
-                          if (printer.id == widget.defaultPrinterId) 'Default',
-                          if (isRec) 'Recommended',
-                          if (printer.isFavorite && !isRec) 'Favorite',
-                          if (hasCriticalFault)
-                            health!.primaryAlertMessage!
-                          else if (isOnline == false)
-                            'Offline'
-                          else if (health != null && health.activeJobs > 0)
-                            '${health.activeJobs} active',
-                          if (!paperSupported)
-                            '${_paperSize.label} not listed by driver',
-                        ];
-
-                        final baseSubtitle = printer.isIpp
-                            ? '${printer.host}:${printer.port} • ${caps?.acceptsPdf == false ? 'PDF not advertised' : 'IPP PDF'}'
-                            : '${printer.host} • ${printer.useConnector ? 'Windows Agent' : 'SMB Spooler'}';
-
-                        final subtitle = !supportsSchedule
-                            ? 'Scheduled jobs require Windows Agent'
-                            : (badges.isEmpty
-                                ? baseSubtitle
-                                : '${badges.join(' • ')} • $baseSubtitle');
-
+              // Fixed Bottom Dock: Inline Error + Printer Dropdown + Pill Print Button
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: BoxDecoration(
+                  color: AppColors.cardFill(isDark),
+                  border: Border(
+                    top: BorderSide(color: AppColors.cardBorder(isDark)),
+                  ),
+                  boxShadow: AppColors.subtleShadows(isDark),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ValueListenableBuilder<String?>(
+                      valueListenable: _actionError,
+                      builder: (context, msg, _) {
+                        if (msg == null || msg.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 10),
-                          child: Opacity(
-                            opacity: dimCard ? 0.58 : 1.0,
-                            child: FeatureCard(
-                              icon: hasCriticalFault
-                                  ? Icons.warning_amber_rounded
-                                  : (isRec
-                                      ? Icons.auto_awesome_rounded
-                                      : (printer.isIpp
-                                          ? Icons.print_rounded
-                                          : Icons.desktop_windows_rounded)),
-                              title: printer.name,
-                              subtitle: subtitle,
-                              tint: hasCriticalFault
-                                  ? AppColors.warning
-                                  : (isRec || printer.id == widget.defaultPrinterId
-                                      ? AppColors.success
-                                      : (printer.isIpp
-                                          ? brand
-                                          : AppColors.windowsBlue)),
-                              onTap: () => _pickPrinter(printer),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.errorContainer.withValues(
+                                alpha: isDark ? 0.35 : 0.65,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: colors.error.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.error_outline_rounded,
+                                  color: colors.error,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    msg,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.white
+                                          : colors.onErrorContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         );
-                      }(),
-                  ];
-                }(),
-              ] else
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    'No saved printers yet. Use Android print service or add one in Printers.',
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-                      fontSize: 12,
+                      },
                     ),
-                  ),
-                ),
-              Opacity(
-                opacity: _scheduledAt == null ? 1.0 : 0.45,
-                child: FeatureCard(
-                  icon: Icons.phone_android_rounded,
-                  title: 'Android print service',
-                  subtitle: _scheduledAt == null
-                      ? 'System print spooler'
-                      : 'Immediate print only',
-                  onTap: _pickSystem,
-                  tint: const Color(0xFF64748B),
+                    ShadSelect<String>(
+                      label: 'PRINTER',
+                      value: activeKey,
+                      items: destinationItems,
+                      isExpanded: true,
+                      showSubtitleInTrigger: true,
+                      borderRadius: 16,
+                      prefixWidget: selectedItem?.iconWidget ??
+                          const MobilePrinterClayIcon(
+                            kind: MobilePrinterIconKind.printerDeviceIpp,
+                            size: 24,
+                          ),
+                      prefixIcon:
+                          selectedItem?.icon ?? Icons.print_rounded,
+                      onChanged: (nextKey) {
+                        _clearActionError();
+                        setState(() => _selectedPrinterKey = nextKey);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TappableScale(
+                      child: GestureDetector(
+                        onTap: _submitSelectedDestination,
+                        child: Container(
+                          width: double.infinity,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFF3282FF), Color(0xFF1745DF)],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF1745DF)
+                                    .withValues(alpha: 0.28),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_scheduledAt != null)
+                                    const Icon(
+                                      Icons.schedule_send_rounded,
+                                      size: 19,
+                                      color: Colors.white,
+                                    )
+                                  else
+                                    const MobileButtonClayBadge(
+                                      child: MobilePrinterClayIcon(
+                                        kind: MobilePrinterIconKind
+                                            .printerDeviceIpp,
+                                        size: 15,
+                                      ),
+                                    ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _scheduledAt != null
+                                        ? 'Schedule Print'
+                                        : 'Print Now',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.1,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

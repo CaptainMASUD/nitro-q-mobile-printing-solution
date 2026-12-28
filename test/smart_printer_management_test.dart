@@ -187,9 +187,8 @@ void main() {
       await tester.tap(find.text('Letter Landscape x2'));
       await tester.pumpAndSettle();
 
-      final printerTile = find.text('HP LaserJet Pro M12a');
-      await tester.ensureVisible(printerTile);
-      await tester.tap(printerTile);
+      // Default recommended printer is pre-selected in dropdown; tap fixed Print Now pill
+      await tester.tap(find.text('Print Now'));
       await tester.pumpAndSettle();
 
       expect(submittedOptions, isNotNull);

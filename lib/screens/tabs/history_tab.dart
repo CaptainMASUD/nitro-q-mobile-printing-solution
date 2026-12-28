@@ -7,6 +7,8 @@ import '../../utils/user_friendly_error.dart';
 import '../../widgets/app_glass_popup.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
+import '../../widgets/nitro_mobile_artwork.dart';
+import '../../widgets/shadcn_controls.dart';
 
 enum _HistoryFilter {
   all('All'),
@@ -20,9 +22,8 @@ enum _HistoryFilter {
   final String label;
 }
 
-/// Print Jobs & History tab showing live spooler progress, priority/schedule
-/// metadata, printer-synchronized Pause/Resume/Cancel controls, search/filtering,
-/// and One-Tap Reprinting.
+/// Print Jobs & History tab styled cleanly after NitroQ Desktop's soft-neumorphic
+/// UI with custom 3D icons, animated clear control, and minimal copy.
 class HistoryTab extends StatefulWidget {
   const HistoryTab({
     super.key,
@@ -65,24 +66,24 @@ class _HistoryTabState extends State<HistoryTab> {
 
   (Color, IconData) _statusVisuals(PrintRecord record) {
     if (record.isFailed || record.isCancelled) {
-      return (const Color(0xFFEF4444), Icons.error_outline_rounded);
+      return (AppColors.danger, Icons.error_outline_rounded);
     }
     if (record.isPaused) {
-      return (const Color(0xFFF59E0B), Icons.pause_circle_outline_rounded);
+      return (AppColors.warning, Icons.pause_circle_outline_rounded);
     }
     if (record.isScheduled) {
-      return (const Color(0xFF8B5CF6), Icons.schedule_rounded);
+      return (const Color(0xFF3B6EF6), Icons.schedule_rounded);
     }
     if (record.isOffline) {
-      return (const Color(0xFF6366F1), Icons.cloud_off_rounded);
+      return (AppColors.indigoAccent, Icons.cloud_off_rounded);
     }
     if (record.isActiveQueueItem) {
       return (AppColors.brand, Icons.print_rounded);
     }
     if (record.confirmedPrinted) {
-      return (const Color(0xFF10B981), Icons.verified_rounded);
+      return (AppColors.success, Icons.verified_rounded);
     }
-    return (const Color(0xFF10B981), Icons.check_circle_outline_rounded);
+    return (AppColors.success, Icons.check_circle_outline_rounded);
   }
 
   bool _matchesFilter(PrintRecord record) {
@@ -111,6 +112,23 @@ class _HistoryTabState extends State<HistoryTab> {
         record.effectiveJobId.toLowerCase().contains(q);
   }
 
+  Future<void> _confirmClear() async {
+    final confirm = await AppModal.showSmoothDialog<bool>(
+      context: context,
+      builder: (_) => const AppConfirmDialog(
+        title: 'Clear completed jobs?',
+        message: 'Remove finished and failed logs. Active jobs stay tracked.',
+        confirmLabel: 'Clear',
+        iconWidget: MobileAnimated3dClearIcon(size: 26, hovered: true),
+        accentColor: AppColors.danger,
+        isDestructive: true,
+      ),
+    );
+    if (confirm == true) {
+      await widget.controller.clearHistory();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final allRecords = widget.controller.history;
@@ -119,84 +137,47 @@ class _HistoryTabState extends State<HistoryTab> {
     final activeCount = allRecords.where((r) => r.isActiveQueueItem).length;
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final horizontalPad = screenW < 360 ? 14.0 : 20.0;
 
     final listView = ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+      padding: EdgeInsets.fromLTRB(horizontalPad, 10, horizontalPad, 118),
       children: [
         Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          'Print history',
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w900),
-                        ),
-                      ),
-                      if (activeCount > 0) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
+                  Flexible(
+                    child: Text(
+                      'Print history',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                            color: colors.onSurface,
                           ),
-                          decoration: BoxDecoration(
-                            color: AppColors.brand.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '$activeCount active',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.brand,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    'Track your active prints and recent documents.',
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-                      fontSize: 13,
                     ),
                   ),
+                  if (activeCount > 0) ...[
+                    const SizedBox(width: 8),
+                    ShadBadge(
+                      label: '$activeCount active',
+                      accent: isDark ? AppColors.brandSky : AppColors.brand,
+                    ),
+                  ],
                 ],
               ),
             ),
-            if (allRecords.isNotEmpty)
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final confirm = await AppModal.showSmoothDialog<bool>(
-                    context: context,
-                    builder: (_) => const AppConfirmDialog(
-                      title: 'Clear completed history?',
-                      message:
-                          'Remove finished and failed logs? Active queued and scheduled jobs remain tracked.',
-                      confirmLabel: 'Clear',
-                      isDestructive: true,
-                    ),
-                  );
-                  if (confirm == true) await widget.controller.clearHistory();
-                },
-                icon: const Icon(Icons.delete_sweep_outlined, size: 16),
-                label: const Text('Clear', style: TextStyle(fontSize: 12)),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(80, 38),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
+            if (allRecords.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              _ClearHistoryPillButton(
+                isDark: isDark,
+                onTap: _confirmClear,
               ),
+            ],
           ],
         ),
         if (allRecords.isNotEmpty) ...[
@@ -204,9 +185,14 @@ class _HistoryTabState extends State<HistoryTab> {
           TextField(
             controller: _searchController,
             onChanged: (val) => setState(() => _query = val),
+            style: const TextStyle(fontSize: 13),
             decoration: InputDecoration(
               isDense: true,
-              hintText: 'Search by document or printer...',
+              hintText: 'Search jobs or printers...',
+              fillColor:
+                  isDark ? const Color(0xFF131829) : const Color(0xFFFAFBFD),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               prefixIcon: const Icon(Icons.search_rounded, size: 18),
               suffixIcon: _query.isNotEmpty
                   ? IconButton(
@@ -217,6 +203,21 @@ class _HistoryTabState extends State<HistoryTab> {
                       },
                     )
                   : null,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.12)
+                      : const Color(0xFFD0D7EE),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: colors.primary,
+                  width: 1.5,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -228,14 +229,27 @@ class _HistoryTabState extends State<HistoryTab> {
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
+                      showCheckmark: false,
+                      shape: const StadiumBorder(),
                       label: Text(
                         f.label,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
+                          color: _filter == f ? Colors.white : null,
                         ),
                       ),
                       selected: _filter == f,
+                      selectedColor: AppColors.brand,
+                      backgroundColor: isDark
+                          ? const Color(0xFF19223B)
+                          : const Color(0xFFF6F8FE),
+                      side: BorderSide(
+                        color: _filter == f
+                            ? Colors.transparent
+                            : AppColors.cardBorder(isDark),
+                        width: 0.9,
+                      ),
                       onSelected: (_) => setState(() => _filter = f),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -249,21 +263,39 @@ class _HistoryTabState extends State<HistoryTab> {
           const HeroEmptyState(
             icon: Icons.history_rounded,
             title: 'No print jobs yet',
-            subtitle: 'Printed documents and active jobs appear here.',
+            subtitle: 'Printed items appear here.',
             color: AppColors.brand,
-            badgeIcon: Icons.print_rounded,
+            heroWidget: MobileEmptyPrinterArtwork(size: 112),
           )
         else if (filtered.isEmpty)
-          const HeroEmptyState(
+          HeroEmptyState(
             icon: Icons.filter_list_off_rounded,
             title: 'No matching jobs',
-            subtitle: 'Try clearing the search query or filter.',
+            subtitle: 'Try another filter or search.',
             color: AppColors.brand,
-            badgeIcon: Icons.search_rounded,
+            heroWidget: Container(
+              width: 82,
+              height: 82,
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : const Color(0xFFE7EEFC).withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(
+                  color: AppColors.cardBorder(isDark),
+                  width: 0.9,
+                ),
+              ),
+              child: const Center(
+                child: MobileHostClayIcon(
+                  kind: MobileHostIconKind.toastInfo,
+                  size: 46,
+                ),
+              ),
+            ),
           )
         else
-          for (final record in filtered)
-            _buildJobCard(record, colors, isDark),
+          for (final record in filtered) _buildJobCard(record, colors, isDark),
       ],
     );
 
@@ -290,22 +322,21 @@ class _HistoryTabState extends State<HistoryTab> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131926) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF212B49), Color(0xFF19223B)]
+              : const [Color(0xFFF7F9FF), Color(0xFFEEF2FB)],
+        ),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: record.isActiveQueueItem
-              ? tint.withValues(alpha: 0.35)
-              : (isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.06)),
+              ? tint.withValues(alpha: 0.42)
+              : AppColors.cardBorder(isDark),
+          width: record.isActiveQueueItem ? 1.2 : 0.9,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        boxShadow: AppColors.subtleShadows(isDark),
       ),
       padding: const EdgeInsets.all(15),
       child: Column(
@@ -314,15 +345,7 @@ class _HistoryTabState extends State<HistoryTab> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(iconData, color: tint, size: 21),
-              ),
+              MobileDocTypeBadge(fileName: record.fileName, size: 46),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -337,32 +360,20 @@ class _HistoryTabState extends State<HistoryTab> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
-                              fontSize: 14,
+                              fontSize: 14.5,
+                              letterSpacing: -0.2,
                             ),
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: tint.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(7),
-                          ),
-                          child: Text(
-                            record.normalizedStatusLabel,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: tint,
-                            ),
-                          ),
+                        ShadBadge(
+                          label: record.normalizedStatusLabel,
+                          accent: tint,
+                          icon: iconData,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 5),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
@@ -377,84 +388,52 @@ class _HistoryTabState extends State<HistoryTab> {
                           ),
                         ),
                         if (record.priority != PrintJobPriority.normal)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: record.priority == PrintJobPriority.urgent
-                                  ? const Color(0xFFEF4444)
-                                      .withValues(alpha: 0.12)
-                                  : AppColors.brand.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Text(
-                              record.priority.label,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color:
-                                    record.priority == PrintJobPriority.urgent
-                                        ? const Color(0xFFEF4444)
-                                        : AppColors.brand,
-                              ),
-                            ),
+                          ShadBadge(
+                            label: record.priority.label,
+                            accent: record.priority == PrintJobPriority.urgent
+                                ? AppColors.danger
+                                : AppColors.brand,
                           ),
                         if (record.confirmedPrinted)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.success.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: const Text(
-                              'Verified Printed',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.success,
-                              ),
-                            ),
+                          const ShadBadge(
+                            label: 'Verified Printed',
+                            accent: AppColors.success,
                           ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       _metaLine(record),
-                      style: TextStyle(fontSize: 11, color: colors.outline),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.onSurfaceVariant.withValues(alpha: 0.8),
+                      ),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  size: 18,
-                  color: colors.outline,
-                ),
-                tooltip: 'Delete entry',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => widget.controller.removeRecord(record.id),
+              const SizedBox(width: 6),
+              _AnimatedDeleteEntryButton(
+                isDark: isDark,
+                onTap: () => widget.controller.removeRecord(record.id),
               ),
             ],
           ),
           if (showLiveBar) ...[
             const SizedBox(height: 10),
             ClipRRect(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(999),
               child: LinearProgressIndicator(
                 value: pct != null ? pct / 100.0 : null,
-                minHeight: 5,
-                backgroundColor: tint.withValues(alpha: 0.12),
+                minHeight: 5.5,
+                backgroundColor: isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : const Color(0xFFD8E4FC),
                 valueColor: AlwaysStoppedAnimation<Color>(tint),
               ),
             ),
             if (record.pageCount > 0 || pct != null) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               Text(
                 record.pageCount > 0
                     ? 'Page ${record.pagesPrinted} of ${record.pageCount}${pct != null ? ' • $pct%' : ''}'
@@ -468,20 +447,26 @@ class _HistoryTabState extends State<HistoryTab> {
             ],
           ],
           if (friendlyNote != null && friendlyNote.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 9),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF182030) : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(9),
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : const Color(0xFFE9EFFB),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.cardBorder(isDark),
+                  width: 0.8,
+                ),
               ),
               child: Text(
                 friendlyNote,
                 style: TextStyle(
                   fontSize: 11.5,
                   color: record.isFailed
-                      ? const Color(0xFFEF4444)
+                      ? AppColors.danger
                       : colors.onSurfaceVariant,
                   height: 1.35,
                 ),
@@ -489,7 +474,7 @@ class _HistoryTabState extends State<HistoryTab> {
             ),
           ],
           if (showControls || canReprint) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -497,6 +482,7 @@ class _HistoryTabState extends State<HistoryTab> {
                 if (showControls) ...[
                   if (record.isPaused)
                     _jobBtn(
+                      isDark: isDark,
                       icon: Icons.play_arrow_rounded,
                       label: 'Resume',
                       enabled: record.canResume && widget.onResumeJob != null,
@@ -504,12 +490,14 @@ class _HistoryTabState extends State<HistoryTab> {
                     )
                   else
                     _jobBtn(
+                      isDark: isDark,
                       icon: Icons.pause_rounded,
                       label: 'Pause',
                       enabled: record.canPause && widget.onPauseJob != null,
                       onTap: () => widget.onPauseJob!(record),
                     ),
                   _jobBtn(
+                    isDark: isDark,
                     icon: Icons.cancel_outlined,
                     label: 'Cancel',
                     isDanger: true,
@@ -519,16 +507,20 @@ class _HistoryTabState extends State<HistoryTab> {
                 ],
                 if (canReprint) ...[
                   _jobBtn(
+                    isDark: isDark,
                     icon: Icons.refresh_rounded,
                     label: 'Reprint',
                     enabled: true,
-                    onTap: () => widget.onReprintJob!(record, editSettings: false),
+                    onTap: () =>
+                        widget.onReprintJob!(record, editSettings: false),
                   ),
                   _jobBtn(
+                    isDark: isDark,
                     icon: Icons.tune_rounded,
                     label: 'Edit & Reprint',
                     enabled: true,
-                    onTap: () => widget.onReprintJob!(record, editSettings: true),
+                    onTap: () =>
+                        widget.onReprintJob!(record, editSettings: true),
                   ),
                 ],
               ],
@@ -545,7 +537,9 @@ class _HistoryTabState extends State<HistoryTab> {
       parts.add('${r.pageCount} pg${r.pageCount == 1 ? '' : 's'}');
     }
     if (r.copies > 1) parts.add('${r.copies} copies');
-    parts.add('${r.options.paperSize.label} ${r.options.landscape ? 'Landscape' : 'Portrait'}');
+    parts.add(
+      '${r.options.paperSize.label} ${r.options.landscape ? 'Landscape' : 'Portrait'}',
+    );
     if (r.scheduledAt != null) {
       parts.add('Scheduled ${_formatDate(r.scheduledAt!)}');
     }
@@ -556,13 +550,16 @@ class _HistoryTabState extends State<HistoryTab> {
   }
 
   Widget _jobBtn({
+    required bool isDark,
     required IconData icon,
     required String label,
     required bool enabled,
     required VoidCallback onTap,
     bool isDanger = false,
   }) {
-    final fg = isDanger ? const Color(0xFFEF4444) : AppColors.brand;
+    final fg = isDanger
+        ? AppColors.danger
+        : (isDark ? AppColors.brandSky : const Color(0xFF0D47C8));
     return Opacity(
       opacity: enabled ? 1.0 : 0.42,
       child: OutlinedButton.icon(
@@ -577,13 +574,170 @@ class _HistoryTabState extends State<HistoryTab> {
           ),
         ),
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 32),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          backgroundColor: enabled
+              ? fg.withValues(alpha: isDark ? 0.14 : 0.08)
+              : Colors.transparent,
+          minimumSize: const Size(0, 34),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           side: BorderSide(
-            color: (enabled ? fg : Colors.grey).withValues(alpha: 0.35),
+            color: (enabled ? fg : Colors.grey).withValues(alpha: 0.28),
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+          shape: const StadiumBorder(),
+        ),
+      ),
+    );
+  }
+}
+
+/// Interactive Clear pill featuring a custom 3D cleaner icon with lid-tilt motion.
+class _ClearHistoryPillButton extends StatefulWidget {
+  const _ClearHistoryPillButton({
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  State<_ClearHistoryPillButton> createState() =>
+      _ClearHistoryPillButtonState();
+}
+
+class _ClearHistoryPillButtonState extends State<_ClearHistoryPillButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _hovered || _pressed;
+    return TappableScale(
+      scale: 0.94,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: widget.isDark
+                    ? const [Color(0xFF212B49), Color(0xFF19223B)]
+                    : const [Color(0xFFF7F9FF), Color(0xFFEEF2FB)],
+              ),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: active
+                    ? AppColors.danger.withValues(alpha: 0.45)
+                    : AppColors.cardBorder(widget.isDark),
+                width: 0.9,
+              ),
+              boxShadow: AppColors.subtleShadows(widget.isDark),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: widget.onTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      MobileAnimated3dClearIcon(
+                        size: 20,
+                        hovered: active,
+                      ),
+                      const SizedBox(width: 6),
+                      const Text(
+                        'Clear',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Interactive per-entry delete trigger with custom 3D animated cleaner icon.
+class _AnimatedDeleteEntryButton extends StatefulWidget {
+  const _AnimatedDeleteEntryButton({
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  State<_AnimatedDeleteEntryButton> createState() =>
+      _AnimatedDeleteEntryButtonState();
+}
+
+class _AnimatedDeleteEntryButtonState
+    extends State<_AnimatedDeleteEntryButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _hovered || _pressed;
+    return Tooltip(
+      message: 'Delete entry',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: widget.onTap,
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: widget.isDark
+                      ? Colors.white.withValues(alpha: 0.05)
+                      : const Color(0xFFE7EEFC).withValues(alpha: 0.8),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: active
+                        ? AppColors.danger.withValues(alpha: 0.42)
+                        : AppColors.cardBorder(widget.isDark),
+                    width: 0.85,
+                  ),
+                ),
+                child: Center(
+                  child: MobileAnimated3dClearIcon(
+                    size: 18,
+                    hovered: active,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

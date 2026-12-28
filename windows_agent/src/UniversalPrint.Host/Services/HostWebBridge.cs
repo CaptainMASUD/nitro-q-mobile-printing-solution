@@ -56,6 +56,7 @@ public class HostWebBridge
     private readonly ISettingsService _settingsService;
     private readonly ITrayIconService _trayIconService;
     private readonly IWindowsAdminAuthService _adminAuth;
+    private readonly IPeerHostService _peerHostService;
     private readonly Func<Task<string?>>? _folderPicker;
     private readonly Action<string>? _clipboardSetter;
     private readonly Func<Task<string?>>? _pdfFilePicker;
@@ -81,7 +82,8 @@ public class HostWebBridge
         Func<Task<string?>>? folderPicker = null,
         Action<string>? clipboardSetter = null,
         Func<Task<string?>>? pdfFilePicker = null,
-        IWindowsAdminAuthService? adminAuth = null)
+        IWindowsAdminAuthService? adminAuth = null,
+        IPeerHostService? peerHostService = null)
     {
         _serviceManager = serviceManager;
         _agentClient = agentClient;
@@ -93,6 +95,8 @@ public class HostWebBridge
         _settingsService = settingsService;
         _trayIconService = trayIconService;
         _adminAuth = adminAuth ?? new WindowsAdminAuthService();
+        _peerHostService = peerHostService ?? new PeerHostService(
+            localCertGetter: () => _agentClient.GetCertificateFingerprint());
         _folderPicker = folderPicker;
         _clipboardSetter = clipboardSetter;
         _pdfFilePicker = pdfFilePicker;
@@ -183,8 +187,35 @@ public class HostWebBridge
                 case "print_test_page":
                 {
                     var name = GetStringParam(req.Params, "printerName");
+                    var remoteHostId = GetStringParam(req.Params, "remoteHostId");
                     if (string.IsNullOrWhiteSpace(name))
                         return BridgeResponse.Fail(req.Id, "Missing printerName.");
+
+                    if (_peerHostService.TryFindRemotePrinter(name, remoteHostId, out var remotePeer, out var remotePrinterName) &&
+                        remotePeer != null)
+                    {
+                        var remoteResp = await _peerHostService.PrintRemoteTestPageAsync(remotePeer.HostId, remotePrinterName);
+                        if (!remoteResp.Success)
+                            return BridgeResponse.Fail(req.Id, remoteResp.Error ?? $"Failed to send test print to {remotePeer.MachineName}.");
+
+                        await _historyService.RecordJobAsync(new PrintJobRecord
+                        {
+                            JobId = remoteResp.JobId ?? 0,
+                            DocumentName = "NitroQ Host Test Page.pdf",
+                            PrinterName = $"{remotePrinterName} ({remotePeer.MachineName})",
+                            ClientName = $"Windows Desktop ({Environment.UserName})",
+                            Status = remoteResp.Status ?? "SentToPrinter",
+                            Verified = remoteResp.Verified
+                        });
+                        var jobTag = remoteResp.JobId is > 0 ? $" (Job #{remoteResp.JobId})" : string.Empty;
+                        return BridgeResponse.Ok(req.Id, new
+                        {
+                            success = true,
+                            jobId = remoteResp.JobId,
+                            message = $"Test page sent via {remotePeer.MachineName} to {remotePrinterName}{jobTag}."
+                        });
+                    }
+
                     var resp = await _agentClient.PrintTestPageAsync(name, _settingsService.Settings.AgentPort);
                     if (resp.Success)
                     {
@@ -315,27 +346,105 @@ public class HostWebBridge
                     var pageRange = GetStringParam(req.Params, "pageRange");
                     var fitToPage = GetBoolParam(req.Params, "fitToPage") ?? true;
                     var priority = GetStringParam(req.Params, "priority") ?? "Normal";
+                    var remoteHostId = GetStringParam(req.Params, "remoteHostId");
 
-                    var res = await _agentClient.SubmitPrintJobAsync(
-                        new IpcPrintSubmission
+                    PrintJobResponse? res = null;
+                    if (_peerHostService.TryFindRemotePrinter(printerName.Trim(), remoteHostId, out var remotePeer, out var remotePrinterName) &&
+                        remotePeer != null)
+                    {
+                        var pdfBytes = Convert.FromBase64String(pdfBase64!);
+                        res = await _peerHostService.SubmitRemotePrintJobAsync(
+                            remotePeer.HostId,
+                            remotePrinterName,
+                            docName!.Trim(),
+                            pdfBytes,
+                            copies,
+                            string.Equals(orientation, "landscape", StringComparison.OrdinalIgnoreCase),
+                            pageRange,
+                            paperSize,
+                            fitToPage,
+                            priority,
+                            scheduledAtUtc);
+
+                        if (res.Success)
                         {
-                            PrinterName = printerName.Trim(),
-                            DocumentName = docName!.Trim(),
-                            ClientName = $"Windows Desktop ({Environment.UserName})",
-                            PdfBase64 = pdfBase64,
-                            Copies = copies,
-                            Orientation = orientation,
-                            PaperSize = paperSize,
-                            PageRange = pageRange,
-                            FitToPage = fitToPage,
-                            Priority = priority,
-                            ScheduledAtUtc = scheduledAtUtc,
-                            WaitForDispatch = scheduledAtUtc == null
-                        },
-                        _settingsService.Settings.AgentPort);
+                            await _historyService.RecordJobAsync(new PrintJobRecord
+                            {
+                                JobId = res.JobId ?? 0,
+                                DocumentName = docName.Trim(),
+                                PrinterName = $"{remotePrinterName} ({remotePeer.MachineName})",
+                                ClientName = $"Windows Desktop ({Environment.UserName})",
+                                Status = res.Status ?? (res.Queued ? "Queued" : "SentToPrinter"),
+                                Copies = copies,
+                                SizeBytes = pdfBytes.LongLength,
+                                Verified = res.Verified
+                            });
+                        }
+                    }
+                    else
+                    {
+                        var isPerUserUncPrinter = printerName.Trim().StartsWith(@"\\", StringComparison.Ordinal);
+                        if (!isPerUserUncPrinter)
+                        {
+                            res = await _agentClient.SubmitPrintJobAsync(
+                                new IpcPrintSubmission
+                                {
+                                    PrinterName = printerName.Trim(),
+                                    DocumentName = docName!.Trim(),
+                                    ClientName = $"Windows Desktop ({Environment.UserName})",
+                                    PdfBase64 = pdfBase64,
+                                    Copies = copies,
+                                    Orientation = orientation,
+                                    PaperSize = paperSize,
+                                    PageRange = pageRange,
+                                    FitToPage = fitToPage,
+                                    Priority = priority,
+                                    ScheduledAtUtc = scheduledAtUtc,
+                                    WaitForDispatch = scheduledAtUtc == null
+                                },
+                                _settingsService.Settings.AgentPort);
+                        }
 
-                    if (!res.Success)
-                        return BridgeResponse.Fail(req.Id, res.Error ?? res.Message ?? "Failed to print document.");
+                        // For per-user SMB printer connections (\\PC\Share) or when LocalSystem service cannot see a user queue,
+                        // print directly in the logged-in user's desktop session so connected network/SMB shares always work.
+                        if ((res == null || (!res.Success && scheduledAtUtc == null &&
+                            ((res.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                             (res.Error?.Contains("not running", StringComparison.OrdinalIgnoreCase) ?? false)))))
+                        {
+                            var installed = await _printerManager.GetInstalledPrintersAsync();
+                            if (isPerUserUncPrinter || installed.Any(p => string.Equals(p.Name, printerName.Trim(), StringComparison.OrdinalIgnoreCase)))
+                            {
+                                var pdfBytes = Convert.FromBase64String(pdfBase64);
+                                res = await _printerManager.PrintPdfDirectAsync(
+                                    printerName.Trim(),
+                                    docName!.Trim(),
+                                    pdfBytes,
+                                    copies,
+                                    string.Equals(orientation, "landscape", StringComparison.OrdinalIgnoreCase),
+                                    pageRange,
+                                    paperSize,
+                                    fitToPage);
+
+                                if (res.Success)
+                                {
+                                    await _historyService.RecordJobAsync(new PrintJobRecord
+                                    {
+                                        JobId = res.JobId ?? 0,
+                                        DocumentName = docName.Trim(),
+                                        PrinterName = printerName.Trim(),
+                                        ClientName = $"Windows Desktop ({Environment.UserName})",
+                                        Status = res.Status ?? "SentToPrinter",
+                                        Copies = copies,
+                                        SizeBytes = pdfBytes.LongLength,
+                                        Verified = res.Verified
+                                    });
+                                }
+                            }
+                        }
+                    }
+
+                    if (res == null || !res.Success)
+                        return BridgeResponse.Fail(req.Id, res?.Error ?? res?.Message ?? "Failed to print document.");
 
                     var jobLabel = res.JobId is > 0 ? $" (Job #{res.JobId})" : string.Empty;
                     var statusText = res.Queued
@@ -367,6 +476,112 @@ public class HostWebBridge
                         : BridgeResponse.Fail(req.Id, err ?? "Failed to update printer sharing setting.");
                 }
 
+                case "scan_network_printers":
+                {
+                    var found = await _printerManager.ScanAvailablePrintersAsync();
+                    return BridgeResponse.Ok(req.Id, new { printers = found });
+                }
+
+                case "discover_peer_hosts":
+                {
+                    var hosts = await _peerHostService.DiscoverPeerHostsAsync();
+                    return BridgeResponse.Ok(req.Id, new { hosts });
+                }
+
+                case "connect_peer_host":
+                {
+                    var hostOrLink = GetStringParam(req.Params, "hostOrLink")
+                        ?? GetStringParam(req.Params, "host")
+                        ?? string.Empty;
+                    var pairingPin = GetStringParam(req.Params, "pairingPin")
+                        ?? GetStringParam(req.Params, "pin");
+                    var port = GetIntParam(req.Params, "port");
+                    var cert = GetStringParam(req.Params, "certificateSha256");
+
+                    var (ok, peerHost, err) = await _peerHostService.ConnectPeerHostAsync(
+                        hostOrLink,
+                        pairingPin,
+                        port,
+                        cert);
+
+                    if (!ok || peerHost == null)
+                        return BridgeResponse.Fail(req.Id, err ?? "Could not connect to NitroQ Server PC.");
+
+                    return BridgeResponse.Ok(req.Id, new
+                    {
+                        connected = true,
+                        host = peerHost,
+                        message = $"Connected {peerHost.MachineName} ({peerHost.PrinterCount} printer(s) synced)."
+                    });
+                }
+
+                case "disconnect_peer_host":
+                {
+                    var hostId = GetStringParam(req.Params, "hostId") ?? string.Empty;
+                    var ok = await _peerHostService.DisconnectPeerHostAsync(hostId);
+                    return ok
+                        ? BridgeResponse.Ok(req.Id, new { disconnected = true, hostId })
+                        : BridgeResponse.Fail(req.Id, "Connected Server PC was not found.");
+                }
+
+                case "sync_peer_hosts":
+                {
+                    await _peerHostService.GetSyncedPeerPrintersAsync(forceRefresh: true);
+                    return BridgeResponse.Ok(req.Id, new { peerHosts = _peerHostService.GetConnectedPeerHosts() });
+                }
+
+                case "get_printer_drivers":
+                {
+                    var drivers = await _printerManager.GetInstalledDriversAsync();
+                    return BridgeResponse.Ok(req.Id, new { drivers });
+                }
+
+                case "test_printer_connection":
+                {
+                    var hostOrUnc = GetStringParam(req.Params, "hostOrUnc") ?? string.Empty;
+                    var port = GetIntParam(req.Params, "port") ?? 631;
+                    var protocol = GetStringParam(req.Params, "protocol") ?? "ipp";
+                    var (ok, message) = await _printerManager.TestPrinterConnectionAsync(hostOrUnc, port, protocol);
+                    return BridgeResponse.Ok(req.Id, new { success = ok, message });
+                }
+
+                case "connect_network_printer":
+                {
+                    var host = GetStringParam(req.Params, "host") ?? string.Empty;
+                    var port = GetIntParam(req.Params, "port") ?? 631;
+                    var protocol = GetStringParam(req.Params, "protocol") ?? "ipp";
+                    var printerName = GetStringParam(req.Params, "printerName") ?? string.Empty;
+                    var driverName = GetStringParam(req.Params, "driverName");
+                    var (ok, err) = await _printerManager.ConnectNetworkPrinterAsync(host, port, protocol, printerName, driverName);
+                    return ok
+                        ? BridgeResponse.Ok(req.Id, new { connected = true, message = $"Connected \"{printerName}\" on this PC." })
+                        : BridgeResponse.Fail(req.Id, err ?? "Could not connect network printer.");
+                }
+
+                case "connect_shared_printer":
+                {
+                    var uncPath = GetStringParam(req.Params, "uncPath") ?? string.Empty;
+                    var (ok, err) = await _printerManager.ConnectSharedPrinterAsync(uncPath);
+                    return ok
+                        ? BridgeResponse.Ok(req.Id, new { connected = true, message = $"Connected shared printer \"{uncPath}\"." })
+                        : BridgeResponse.Fail(req.Id, err ?? "Could not connect shared printer.");
+                }
+
+                case "remove_printer":
+                {
+                    var printerName = GetStringParam(req.Params, "printerName") ?? string.Empty;
+                    var (ok, err) = await _printerManager.RemovePrinterAsync(printerName);
+                    return ok
+                        ? BridgeResponse.Ok(req.Id, new { removed = true, printerName })
+                        : BridgeResponse.Fail(req.Id, err ?? "Could not remove printer.");
+                }
+
+                case "open_windows_printers":
+                {
+                    _printerManager.OpenWindowsPrinterSettings();
+                    return BridgeResponse.Ok(req.Id, new { opened = true });
+                }
+
                 case "get_logs":
                 {
                     var lines = ReadRecentHostLogs();
@@ -387,6 +602,37 @@ public class HostWebBridge
                         if (!Directory.Exists(rootFull))
                             return BridgeResponse.Fail(req.Id, $"Folder '{rootFull}' was not found.");
 
+                        if (WindowsSmbShareManager.IsSensitiveOrBroadDirectory(rootFull, out var blockReason))
+                            return BridgeResponse.Fail(req.Id, blockReason ?? "Access to sensitive system or profile directories is blocked.");
+
+                        // Allow-list enforcement: only permit browsing folders that are either
+                        // explicitly authorized in NitroQ Security Policy or active non-special Windows SMB shares.
+                        var secState = _serviceManager.GetStatus().Equals("Running", StringComparison.OrdinalIgnoreCase)
+                            ? await _agentClient.GetSecurityControlStateAsync(_settingsService.Settings.AgentPort)
+                            : null;
+                        var smbShares = await _shareManager.GetSharedFoldersAsync();
+
+                        static string NormDir(string p)
+                        {
+                            try
+                            {
+                                return Path.GetFullPath(p.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                            }
+                            catch
+                            {
+                                return string.Empty;
+                            }
+                        }
+
+                        var inAuthorized = secState?.AuthorizedFolders.Any(f =>
+                            string.Equals(NormDir(f.Path), rootFull, StringComparison.OrdinalIgnoreCase)) == true;
+                        var inActiveShares = smbShares.Any(s =>
+                            !s.IsSpecial && s.Exists && !s.IsSensitiveBlocked &&
+                            string.Equals(NormDir(s.Path), rootFull, StringComparison.OrdinalIgnoreCase));
+
+                        if (!inAuthorized && !inActiveShares)
+                            return BridgeResponse.Fail(req.Id, "Folder is not an active NitroQ or Windows shared folder.");
+
                         var targetFull = string.IsNullOrWhiteSpace(subPath)
                             ? rootFull
                             : Path.GetFullPath(Path.Combine(rootFull, subPath.Trim()))
@@ -400,6 +646,9 @@ public class HostWebBridge
 
                         if (!Directory.Exists(targetFull))
                             return BridgeResponse.Fail(req.Id, "Subfolder was not found.");
+
+                        if ((File.GetAttributes(targetFull) & FileAttributes.ReparsePoint) != 0)
+                            return BridgeResponse.Fail(req.Id, "Symbolic links and junction folders are blocked for security.");
 
                         var items = new List<object>();
                         var dirInfo = new DirectoryInfo(targetFull);
@@ -721,6 +970,10 @@ public class HostWebBridge
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(path))
                         return BridgeResponse.Fail(req.Id, "Share name and folder path are required.");
 
+                    var (authOk, _, authErr) = await _adminAuth.AuthorizeAdminAsync($"Share Windows folder '{name}' on network");
+                    if (!authOk)
+                        return BridgeResponse.Fail(req.Id, authErr ?? "Administrator authentication failed.");
+
                     var accessLevel = accessStr.ToLowerInvariant() switch
                     {
                         "readwrite" or "change" => ShareAccessLevel.ReadWrite,
@@ -739,6 +992,10 @@ public class HostWebBridge
                     var name = GetStringParam(req.Params, "name")?.Trim() ?? "";
                     if (string.IsNullOrWhiteSpace(name))
                         return BridgeResponse.Fail(req.Id, "Share name is required.");
+
+                    var (authOk, _, authErr) = await _adminAuth.AuthorizeAdminAsync($"Stop sharing Windows folder '{name}'");
+                    if (!authOk)
+                        return BridgeResponse.Fail(req.Id, authErr ?? "Administrator authentication failed.");
 
                     var (ok, error) = await _shareManager.RemoveShareAsync(name);
                     return ok
@@ -1020,6 +1277,7 @@ public class HostWebBridge
             pairing = BuildPairingDto(),
             security,
             printers,
+            peerHosts = _peerHostService.GetConnectedPeerHosts(),
             sharedFolders = shares,
             jobs,
             settings = _settingsService.Settings
@@ -1028,15 +1286,57 @@ public class HostWebBridge
 
     private async Task<List<PrinterInfo>> GetMergedPrintersAsync(bool queryAgent)
     {
-        if (queryAgent)
+        var localPrintersTask = _printerManager.GetInstalledPrintersAsync();
+        var peerPrintersTask = _peerHostService.GetSyncedPeerPrintersAsync(forceRefresh: false);
+
+        List<PrinterInfo> localPrinters;
+        if (!queryAgent)
         {
-            var agentPrinters = await _agentClient.GetAgentPrintersAsync(_settingsService.Settings.AgentPort);
+            await Task.WhenAll(localPrintersTask, peerPrintersTask);
+            localPrinters = await localPrintersTask;
+        }
+        else
+        {
+            var agentPrintersTask = _agentClient.GetAgentPrintersAsync(_settingsService.Settings.AgentPort);
+            await Task.WhenAll(localPrintersTask, agentPrintersTask, peerPrintersTask);
+            localPrinters = await localPrintersTask;
+            var agentPrinters = await agentPrintersTask;
+
             if (agentPrinters.Count > 0)
             {
-                return agentPrinters;
+                var mergedLocal = new Dictionary<string, PrinterInfo>(StringComparer.OrdinalIgnoreCase);
+                foreach (var ap in agentPrinters)
+                {
+                    mergedLocal[ap.Name] = ap;
+                }
+                foreach (var lp in localPrinters)
+                {
+                    // Keep per-user SMB/network printer connections (which LocalSystem cannot enumerate) visible to the user.
+                    if (!mergedLocal.ContainsKey(lp.Name))
+                    {
+                        mergedLocal[lp.Name] = lp;
+                    }
+                }
+                localPrinters = mergedLocal.Values.ToList();
             }
         }
-        return await _printerManager.GetInstalledPrintersAsync();
+
+        var peerPrinters = await peerPrintersTask;
+        if (peerPrinters.Count == 0) return localPrinters;
+
+        var usedNames = new HashSet<string>(localPrinters.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+        var result = new List<PrinterInfo>(localPrinters);
+
+        foreach (var rp in peerPrinters)
+        {
+            if (usedNames.Contains(rp.Name))
+            {
+                rp.Name = $"{rp.Name} ({rp.RemoteHostName ?? "NitroQ PC"})";
+            }
+            usedNames.Add(rp.Name);
+            result.Add(rp);
+        }
+        return result;
     }
 
     private object BuildPairingDto() => new

@@ -90,6 +90,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const Key('nav_tab_1')));
+    await tester.pumpAndSettle();
+
     final moreIcon = find.byIcon(Icons.more_vert_rounded);
     await tester.scrollUntilVisible(
       moreIcon,

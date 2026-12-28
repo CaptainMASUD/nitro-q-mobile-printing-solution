@@ -6,8 +6,7 @@ import '../services/ipp_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_ui_kit.dart';
-
-const Color _brand = AppColors.brand;
+import '../widgets/nitro_mobile_artwork.dart';
 
 class EditIppPrinterScreen extends StatefulWidget {
   const EditIppPrinterScreen({
@@ -64,16 +63,8 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
 
   static Widget _sectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 8),
-      child: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.1,
-          color: Colors.grey,
-        ),
-      ),
+      padding: const EdgeInsets.only(top: 8, bottom: 2),
+      child: SectionHeader(title),
     );
   }
 
@@ -150,6 +141,10 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
         title: RepaintBoundary(
           child: BrandedAppBarTitle(
             icon: Icons.print_rounded,
+            iconWidget: const MobilePrinterClayIcon(
+              kind: MobilePrinterIconKind.wifiPrinter,
+              size: 28,
+            ),
             title: isEdit ? 'Edit IPP Printer' : 'Add IPP Printer',
             subtitle: 'Direct Network / Wi-Fi IPP (AirPrint)',
           ),
@@ -258,15 +253,9 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                     ),
                     const SizedBox(height: 18),
                     _sectionHeader('SECURITY (TLS)'),
-                    Container(
+                    AppSurfaceCard(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF141C2E) : const Color(0xFFF6F8FC),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                        ),
-                      ),
+                      borderRadius: 20,
                       child: Material(
                         color: Colors.transparent,
                         child: SwitchListTile(
@@ -278,7 +267,7 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                           subtitle: const Padding(
                             padding: EdgeInsets.only(top: 4),
                             child: Text(
-                              'Encrypt communication over HTTPS / IPPS port (commonly 443 or 631).',
+                              'Encrypt traffic over HTTPS / IPPS port (443 or 631).',
                               style: TextStyle(fontSize: 12, height: 1.35),
                             ),
                           ),
@@ -360,11 +349,9 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
               child: Container(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF0F1523) : Colors.white,
+                  color: AppColors.cardFill(isDark),
                   border: Border(
-                    top: BorderSide(
-                      color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06),
-                    ),
+                    top: BorderSide(color: AppColors.cardBorder(isDark)),
                   ),
                 ),
                 child: Row(
@@ -374,7 +361,7 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                         onPressed: () => Navigator.pop(context),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                         ),
                         child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                       ),
@@ -382,17 +369,42 @@ class _EditIppPrinterScreenState extends State<EditIppPrinterScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       flex: 2,
-                      child: FilledButton(
-                        onPressed: _saving ? null : _savePrinter,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _brand,
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          elevation: 0,
+                      child: Container(
+                        height: 50,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF3282FF), Color(0xFF1745DF)],
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF1745DF).withValues(alpha: 0.24),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        child: _saving
-                            ? const InlineSpinner(size: 20, color: Colors.white)
-                            : Text(isEdit ? 'Save Changes' : 'Save Printer', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: _saving ? null : _savePrinter,
+                            child: Center(
+                              child: _saving
+                                  ? const InlineSpinner(size: 20, color: Colors.white)
+                                  : Text(
+                                      isEdit ? 'Save Changes' : 'Save Printer',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],

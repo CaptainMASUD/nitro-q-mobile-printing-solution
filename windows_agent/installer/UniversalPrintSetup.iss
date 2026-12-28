@@ -2,9 +2,11 @@
 ; Generates NitroQSetup.exe
 
 #define MyAppName "NitroQ"
-#define MyAppVersion "2.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "2.0.0"
+#endif
 #define MyAppPublisher "NitroQ"
-#define MyAppURL "https://github.com/universalprint"
+#define MyAppURL "https://github.com/CaptainMASUD/nitro-q-mobile-printing-solution"
 #define MyAppExeName "UniversalPrintHost.exe"
 #define MyServiceExeName "UniversalPrintAgent.exe"
 

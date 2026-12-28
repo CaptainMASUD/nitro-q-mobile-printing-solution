@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_print/main.dart';
+import 'package:universal_print/models/printer_device.dart';
 import 'package:universal_print/services/app_controller.dart';
 import 'package:universal_print/services/app_storage.dart';
 import 'package:universal_print/services/document_service.dart';
@@ -259,5 +260,115 @@ void main() {
     expect(find.text('4'), findsOneWidget);
     expect(find.text('Letter'), findsOneWidget);
     expect(find.text('Landscape'), findsOneWidget);
+  });
+
+  test('loadDocuments detects Chrome/Telegram extensionless downloads via magic bytes and OLE2 .doc',
+      () async {
+    final tempDir = await Directory.systemTemp.createTemp('up_chrome_tg_');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    final pdfFile = File('${tempDir.path}/download_101');
+    await pdfFile.writeAsBytes(utf8.encode('%PDF-1.4 chrome download'));
+
+    final rtfFile = File('${tempDir.path}/telegram_note');
+    await rtfFile.writeAsBytes(utf8.encode(r'{\rtf1\ansi Telegram Note\par}'));
+
+    final docFile = File('${tempDir.path}/legacy_word');
+    await docFile.writeAsBytes([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+
+    final docs = await SharedIntentService.loadDocuments([
+      SharedFilePayload(
+        name: 'download_101',
+        path: pdfFile.path,
+        mimeType: 'application/octet-stream',
+      ),
+      SharedFilePayload(
+        name: 'telegram_note',
+        path: rtfFile.path,
+        mimeType: 'application/octet-stream',
+      ),
+      SharedFilePayload(
+        name: 'legacy_word',
+        path: docFile.path,
+        mimeType: 'application/msword',
+      ),
+    ]);
+
+    expect(docs, hasLength(3));
+    expect(docs[0].name, 'download_101.pdf');
+    expect(docs[0].extension, 'pdf');
+    expect(docs[1].name, 'telegram_note.rtf');
+    expect(docs[1].extension, 'rtf');
+    expect(docs[2].name, 'legacy_word.doc');
+    expect(docs[2].extension, 'doc');
+  });
+
+  testWidgets('PrintOptionsSheet updates live when paired printers load after opening',
+      (tester) async {
+    final sharedFile = File(
+      '${Directory.systemTemp.path}/up_Chrome_DL_${DateTime.now().microsecondsSinceEpoch}.pdf',
+    );
+    await tester.runAsync(() async {
+      await sharedFile.writeAsBytes(utf8.encode('%PDF-1.4 browser dl'));
+    });
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        if (await sharedFile.exists()) await sharedFile.delete();
+      });
+    });
+
+    const shareChannel = MethodChannel('universal_print/share');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      shareChannel,
+      (call) async {
+        if (call.method == 'getInitialSharedFiles') {
+          return [
+            {
+              'name': 'Chrome_Ticket.pdf',
+              'path': sharedFile.path,
+              'mimeType': 'application/pdf',
+            }
+          ];
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(shareChannel, null);
+    });
+
+    final controller = AppController(AppStorage(inMemory: true));
+    await controller.initialize();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: PrintShell(controller: controller),
+      ),
+    );
+    for (var i = 0; i < 25; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+      if (await tester.runAsync(sharedFile.exists) == false) break;
+    }
+    await tester.pumpAndSettle();
+
+    // Initially no printers saved -> falls back to Android print service
+    expect(find.text('Android print service'), findsOneWidget);
+
+    // Paired printer arrives right after sheet opened -> dropdown updates live & auto-selects it
+    await controller.savePrinter(const PrinterDevice(
+      id: 'p_live',
+      name: 'HP LaserJet Office',
+      host: '192.168.1.44',
+      type: PrinterType.windowsConnector,
+      shareName: 'HPLaserJet',
+      useConnector: true,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('HP LaserJet Office'), findsOneWidget);
   });
 }

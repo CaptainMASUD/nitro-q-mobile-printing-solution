@@ -158,14 +158,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final defaultDy = tester.getTopLeft(find.text('HP LaserJet Pro M12a')).dy;
+      // Default printer is pre-selected in the closed dropdown
+      expect(find.text('HP LaserJet Pro M12a'), findsOneWidget);
+      expect(find.textContaining('Default •'), findsOneWidget);
+
+      // Open dropdown popover to verify ranking order
+      await tester.tap(find.text('HP LaserJet Pro M12a'));
+      await tester.pumpAndSettle();
+
+      final defaultDy =
+          tester.getTopLeft(find.text('HP LaserJet Pro M12a').last).dy;
       final secondaryDy = tester.getTopLeft(find.text('Secondary IPP')).dy;
       final androidDy =
           tester.getTopLeft(find.text('Android print service')).dy;
 
       expect(defaultDy, lessThan(secondaryDy));
       expect(secondaryDy, lessThan(androidDy));
-      expect(find.textContaining('Default •'), findsOneWidget);
     });
 
     testWidgets('PrintersTab hides already-paired hosts and saved IPP printers from nearby lists',

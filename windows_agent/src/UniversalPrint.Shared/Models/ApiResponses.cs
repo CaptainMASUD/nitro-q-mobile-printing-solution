@@ -122,6 +122,9 @@ public class HealthResponse
     [JsonPropertyName("sessionTimeoutMinutes")]
     public int SessionTimeoutMinutes { get; set; } = 15;
 
+    [JsonPropertyName("officeConversionAvailable")]
+    public bool OfficeConversionAvailable { get; set; }
+
     [JsonPropertyName("timestamp")]
     public string Timestamp { get; set; } = DateTime.UtcNow.ToString("o");
 }

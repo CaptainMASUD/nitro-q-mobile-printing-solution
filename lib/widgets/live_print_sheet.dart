@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/user_friendly_error.dart';
 import 'app_glass_popup.dart';
 import 'app_loaders.dart';
+import 'nitro_mobile_artwork.dart';
 
 /// Orders active and queued jobs in real dispatch sequence:
 /// 1. Currently printing / preparing jobs
@@ -44,7 +45,7 @@ List<PrintRecord> sortLivePrintQueue(List<PrintRecord> history) {
     return (AppColors.warning, Icons.pause_circle_rounded);
   }
   if (record.isScheduled) {
-    return (const Color(0xFF8B5CF6), Icons.schedule_rounded);
+    return (const Color(0xFF3B6EF6), Icons.schedule_rounded);
   }
   if (record.isOffline) {
     return (AppColors.indigoAccent, Icons.cloud_off_rounded);
@@ -278,6 +279,8 @@ class _LivePrintSheetState extends State<LivePrintSheet> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  const MobileEmptyPrinterArtwork(size: 74),
+                  const SizedBox(height: 10),
                   const Text(
                     'No active print jobs',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
@@ -319,14 +322,9 @@ class _LivePrintSheetState extends State<LivePrintSheet> {
                       if (isRunningSpin)
                         const PrinterPulseLoader(size: 50)
                       else
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: tint.withValues(alpha: isDark ? 0.22 : 0.12),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Icon(icon, color: tint, size: 24),
+                        MobileDocTypeBadge(
+                          fileName: focusJob.fileName,
+                          size: 46,
                         ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -456,7 +454,7 @@ class _LivePrintSheetState extends State<LivePrintSheet> {
                               if (focusJob.scheduledAt != null)
                                 _tag(
                                   'Scheduled ${_formatSchedule(focusJob.scheduledAt!)}',
-                                  const Color(0xFF8B5CF6),
+                                  const Color(0xFF3B6EF6),
                                   isDark,
                                 ),
                             ],

@@ -21,4 +21,16 @@ public class SharedFolderInfo
 
     [JsonPropertyName("exists")]
     public bool Exists { get; set; } = true;
+
+    [JsonPropertyName("accessSummary")]
+    public string AccessSummary { get; set; } = string.Empty;
+
+    [JsonPropertyName("exposesEveryone")]
+    public bool ExposesEveryone { get; set; }
+
+    [JsonPropertyName("isSensitiveBlocked")]
+    public bool IsSensitiveBlocked { get; set; }
+
+    [JsonPropertyName("securityNote")]
+    public string? SecurityNote { get; set; }
 }

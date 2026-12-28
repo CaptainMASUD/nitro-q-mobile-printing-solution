@@ -173,6 +173,8 @@ class SharedIntentService {
       'text/csv' || 'text/comma-separated-values' => 'csv',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document' =>
         'docx',
+      'application/msword' || 'application/vnd.ms-word' => 'doc',
+      'application/rtf' || 'text/rtf' => 'rtf',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' =>
         'xlsx',
       'application/vnd.ms-excel.sheet.macroenabled.12' => 'xlsm',
@@ -233,24 +235,63 @@ class SharedIntentService {
         var effectiveName = resolveDocumentName(payload);
         var ext = effectiveName.split('.').last.toLowerCase();
 
-        // WhatsApp often shares .xlsx files with application/vnd.ms-excel or octet-stream.
-        // If the filename lacks a supported extension or uses .xls with a PK ZIP payload, inspect cleanly.
+        // WhatsApp, Chrome Downloads, and Telegram often share files without extensions
+        // or with generic MIME types (octet-stream / application/download). Inspect magic bytes safely.
         if (ext == 'xls' && _isOpenXmlZip(bytes)) {
           effectiveName = '${effectiveName}x';
           ext = 'xlsx';
-        } else if (!DocumentService.acceptedExtensions.contains(ext) &&
-            _isOpenXmlZip(bytes)) {
-          try {
-            final archive = ZipDecoder().decodeBytes(bytes);
-            if (archive.findFile('xl/workbook.xml') != null) {
-              effectiveName = '$effectiveName.xlsx';
-              ext = 'xlsx';
-            } else if (archive.findFile('word/document.xml') != null) {
-              effectiveName = '$effectiveName.docx';
-              ext = 'docx';
+        } else if (!DocumentService.acceptedExtensions.contains(ext)) {
+          if (bytes.length >= 5 &&
+              bytes[0] == 0x25 &&
+              bytes[1] == 0x50 &&
+              bytes[2] == 0x44 &&
+              bytes[3] == 0x46 &&
+              bytes[4] == 0x2D) {
+            effectiveName = '$effectiveName.pdf';
+            ext = 'pdf';
+          } else if (bytes.length >= 3 &&
+              bytes[0] == 0xFF &&
+              bytes[1] == 0xD8 &&
+              bytes[2] == 0xFF) {
+            effectiveName = '$effectiveName.jpg';
+            ext = 'jpg';
+          } else if (bytes.length >= 4 &&
+              bytes[0] == 0x89 &&
+              bytes[1] == 0x50 &&
+              bytes[2] == 0x4E &&
+              bytes[3] == 0x47) {
+            effectiveName = '$effectiveName.png';
+            ext = 'png';
+          } else if (_isOpenXmlZip(bytes)) {
+            try {
+              final archive = ZipDecoder().decodeBytes(bytes);
+              if (archive.findFile('xl/workbook.xml') != null) {
+                effectiveName = '$effectiveName.xlsx';
+                ext = 'xlsx';
+              } else if (archive.findFile('word/document.xml') != null) {
+                effectiveName = '$effectiveName.docx';
+                ext = 'docx';
+              }
+            } catch (_) {}
+          } else if (ext != 'xls' && _isLegacyBinaryXls(bytes)) {
+            final lowerMime = payload.mimeType.toLowerCase();
+            if (lowerMime.contains('msword') || lowerMime.contains('word')) {
+              effectiveName = '$effectiveName.doc';
+              ext = 'doc';
             }
-          } catch (_) {}
-        } else if (ext == 'xls' || _isLegacyBinaryXls(bytes)) {
+          } else if (bytes.length >= 5) {
+            final head = String.fromCharCodes(bytes.take(64)).trimLeft().toLowerCase();
+            if (head.startsWith(r'{\rtf')) {
+              effectiveName = '$effectiveName.rtf';
+              ext = 'rtf';
+            } else if (head.startsWith('<html') || head.startsWith('<!doctype')) {
+              effectiveName = '$effectiveName.html';
+              ext = 'html';
+            }
+          }
+        }
+
+        if (ext == 'xls' || (ext != 'doc' && _isLegacyBinaryXls(bytes))) {
           throw UnsupportedError(
             'Legacy binary Excel (.xls) files cannot be printed directly. '
             'Save or export "${payload.name}" as .xlsx or PDF first.',
@@ -260,7 +301,7 @@ class SharedIntentService {
         if (!DocumentService.acceptedExtensions.contains(ext)) {
           throw UnsupportedError(
             'Unsupported shared file "${payload.name}". '
-            'NitroQ supports PDF, JPG, PNG, TXT, CSV, HTML, EML, DOCX, and XLSX files.',
+            'NitroQ supports PDF, JPG, PNG, TXT, CSV, HTML, EML, DOC, DOCX, RTF, and XLSX files.',
           );
         }
         docs.add(SelectedDocument(name: effectiveName, bytes: bytes));

@@ -4,7 +4,9 @@ import '../../widgets/app_glass_popup.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
 import '../models/host_models.dart';
+import '../theme/nitro_neumorphic.dart';
 import '../widgets/host_ui_widgets.dart';
+import '../widgets/nitro_3d_icons.dart';
 
 class HostPairingView extends StatelessWidget {
   const HostPairingView({
@@ -99,10 +101,13 @@ class HostPairingView extends StatelessWidget {
                           ),
                         ),
                         if (onOpenSecurity != null)
-                          TextButton.icon(
+                          NitroNeuPillButton(
                             onPressed: onOpenSecurity,
-                            icon: const Icon(Icons.verified_user_rounded, size: 16),
-                            label: const Text('Folder Access'),
+                            leading: const NitroAnimatedIcon(
+                              kind: NitroIconKind.security,
+                              size: 16,
+                            ),
+                            label: 'Folder Access',
                           ),
                       ],
                     ),
@@ -112,42 +117,43 @@ class HostPairingView extends StatelessWidget {
                       runSpacing: 10,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        InkWell(
+                        NitroNeuWell(
+                          borderRadius: 20,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
                           onTap: () => onCopyText(pairing.activePairingCode),
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 18, vertical: 12),
-                            decoration: BoxDecoration(
-                              color: AppColors.brand.withValues(alpha: 0.09),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                  color:
-                                      AppColors.brand.withValues(alpha: 0.25)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  formatSpacedPin(pairing.activePairingCode),
-                                  style: const TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 2.2,
-                                    color: AppColors.brand,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                formatSpacedPin(pairing.activePairingCode),
+                                style: TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 2.0,
+                                  color: NitroNeuColors.textPrimary(
+                                    Theme.of(context).brightness ==
+                                        Brightness.dark,
                                   ),
                                 ),
-                                const SizedBox(width: 12),
-                                const Icon(Icons.copy_rounded,
-                                    size: 18, color: AppColors.brand),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 12),
+                              const NitroAnimatedIcon(
+                                kind: NitroIconKind.copy,
+                                size: 20,
+                              ),
+                            ],
                           ),
                         ),
-                        FilledButton.icon(
+                        NitroNeuPillButton(
                           onPressed: onRotatePin,
-                          icon: const Icon(Icons.refresh_rounded, size: 17),
-                          label: const Text('New PIN'),
+                          leading: const NitroAnimatedIcon(
+                            kind: NitroIconKind.rotatePin,
+                            size: 18,
+                          ),
+                          label: 'Rotate PIN',
                         ),
                       ],
                     ),
@@ -168,13 +174,12 @@ class HostPairingView extends StatelessWidget {
                       children: adapters.map((a) {
                         final selected = a.ipAddress == pairing.selectedIp;
                         return ChoiceChip(
-                          avatar: Icon(
-                            a.adapterType == 'Wi-Fi'
-                                ? Icons.wifi_rounded
-                                : a.adapterType == 'Mobile Hotspot'
-                                    ? Icons.wifi_tethering_rounded
-                                    : Icons.lan_rounded,
+                          avatar: NitroAnimatedIcon(
+                            kind: a.adapterType == 'Ethernet'
+                                ? NitroIconKind.systemShares
+                                : NitroIconKind.wifi,
                             size: 16,
+                            online: true,
                           ),
                           label: Text('${a.adapterType} • ${a.ipAddress}'),
                           selected: selected,
@@ -208,13 +213,16 @@ class HostPairingView extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
+                        const SizedBox(width: 10),
+                        NitroNeuPillButton(
                           onPressed: pairing.pairingPayload.isEmpty
                               ? null
                               : () => onCopyText(pairing.pairingPayload),
-                          icon: const Icon(Icons.link_rounded, size: 16),
-                          label: const Text('Copy Link'),
+                          leading: const NitroAnimatedIcon(
+                            kind: NitroIconKind.copy,
+                            size: 16,
+                          ),
+                          label: 'Copy Link',
                         ),
                       ],
                     ),
@@ -234,9 +242,11 @@ class HostPairingView extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
             child: Column(
               children: [
-                Icon(Icons.devices_other_rounded,
-                    size: 40, color: colors.onSurfaceVariant),
-                const SizedBox(height: 8),
+                const NitroAnimatedIcon(
+                  kind: NitroIconKind.pairedDevices,
+                  size: 48,
+                ),
+                const SizedBox(height: 10),
                 const Text(
                   'No devices paired yet',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
@@ -260,11 +270,19 @@ class HostPairingView extends StatelessWidget {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: AppColors.success.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: Colors.white.withValues(
+                              alpha: Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? 0.08
+                                  : 0.85,
+                            ),
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.smartphone_rounded,
-                          color: AppColors.success,
+                        child: const NitroAnimatedIcon(
+                          kind: NitroIconKind.pairedDevices,
+                          size: 28,
                         ),
                       ),
                       const SizedBox(width: 14),
@@ -291,15 +309,13 @@ class HostPairingView extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      OutlinedButton.icon(
+                      NitroNeuPillButton(
                         onPressed: () => _confirmRevoke(context, d),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.danger,
-                          side: BorderSide(
-                              color: AppColors.danger.withValues(alpha: 0.45)),
+                        leading: const NitroAnimatedIcon(
+                          kind: NitroIconKind.stop,
+                          size: 16,
                         ),
-                        icon: const Icon(Icons.block_rounded, size: 16),
-                        label: const Text('Revoke'),
+                        label: 'Revoke',
                       ),
                     ],
                   ),

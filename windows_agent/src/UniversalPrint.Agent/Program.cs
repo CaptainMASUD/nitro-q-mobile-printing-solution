@@ -46,6 +46,7 @@ builder.Services.AddSingleton<ICertificateService, CertificateService>();
 builder.Services.AddSingleton<ITokenVault, DpapiTokenVault>();
 builder.Services.AddSingleton<ISecurityPolicyService, SecurityPolicyService>();
 builder.Services.AddSingleton<IPrintService, WindowsPrintService>();
+builder.Services.AddSingleton<IOfficeDocumentConverter, OfficeDocumentConverter>();
 builder.Services.AddSingleton<UniversalPrint.Agent.Files.IAgentFileService, UniversalPrint.Agent.Files.AgentFileService>();
 builder.Services.AddSingleton<PrintJobQueueService>();
 builder.Services.AddSingleton<IPrintJobQueueService>(sp => sp.GetRequiredService<PrintJobQueueService>());
@@ -194,7 +195,7 @@ app.MapPost("/pair", (HttpContext ctx, ITokenVault vault, ISecurityPolicyService
 });
 
 // GET /health
-app.MapGet("/health", async (HttpContext ctx, ITokenVault vault, ISecurityPolicyService securityPolicy, IPrintService printService, IPrintJobQueueService jobQueue) =>
+app.MapGet("/health", async (HttpContext ctx, ITokenVault vault, ISecurityPolicyService securityPolicy, IPrintService printService, IPrintJobQueueService jobQueue, IOfficeDocumentConverter officeConverter) =>
 {
     var fail = AuthenticateMobileOrReject(ctx, vault, securityPolicy, out var device);
     if (fail != null || device == null)
@@ -224,6 +225,7 @@ app.MapGet("/health", async (HttpContext ctx, ITokenVault vault, ISecurityPolicy
         FileAccessExpiresAtUtc = device.FileAccessExpiresAtUtc,
         FileSessionActive = securityPolicy.HasActiveFileSession(device.DeviceId),
         SessionTimeoutMinutes = securityPolicy.DefaultFileSessionMinutes,
+        OfficeConversionAvailable = officeConverter.IsAvailable,
         Timestamp = DateTime.UtcNow.ToString("o")
     });
 });
@@ -439,6 +441,109 @@ app.MapPost("/print", async (
     }
 
     return Results.Ok(result);
+});
+
+// POST /convert - Convert Office documents (.doc, .docx, .rtf, .xls, .xlsx, .xlsm) to exact PDF using headless LibreOffice if available
+app.MapPost("/convert", async (
+    HttpContext ctx,
+    string? filename,
+    ITokenVault vault,
+    ISecurityPolicyService securityPolicy,
+    IOfficeDocumentConverter officeConverter) =>
+{
+    var fail = AuthenticateMobileOrReject(ctx, vault, securityPolicy, out var device);
+    if (fail != null || device == null) return fail!;
+
+    var targetName = string.IsNullOrWhiteSpace(filename) ? "document.docx" : Path.GetFileName(filename.Trim());
+    if (!officeConverter.IsSupportedExtension(targetName))
+    {
+        return Results.BadRequest(new
+        {
+            success = false,
+            code = "UNSUPPORTED_FORMAT",
+            error = "Supported formats for conversion: .doc, .docx, .rtf, .xls, .xlsx, .xlsm"
+        });
+    }
+
+    if (!officeConverter.IsAvailable)
+    {
+        return Results.Json(new
+        {
+            success = false,
+            code = "CONVERTER_UNAVAILABLE",
+            error = "Exact Office conversion (LibreOffice) is not installed on this Windows host."
+        }, statusCode: StatusCodes.Status501NotImplemented);
+    }
+
+    if (ctx.Request.ContentLength is long contentLen && contentLen > OfficeDocumentConverter.MaxInputBytes)
+    {
+        return Results.Json(new
+        {
+            success = false,
+            code = "PAYLOAD_TOO_LARGE",
+            error = $"Document exceeds maximum {OfficeDocumentConverter.MaxInputBytes / (1024 * 1024)} MB conversion limit."
+        }, statusCode: StatusCodes.Status413PayloadTooLarge);
+    }
+
+    using var ms = new MemoryStream();
+    var buffer = new byte[81920];
+    int totalRead = 0;
+    int read;
+    while ((read = await ctx.Request.Body.ReadAsync(buffer, ctx.RequestAborted)) > 0)
+    {
+        totalRead += read;
+        if (totalRead > OfficeDocumentConverter.MaxInputBytes)
+        {
+            return Results.Json(new
+            {
+                success = false,
+                code = "PAYLOAD_TOO_LARGE",
+                error = $"Document exceeds maximum {OfficeDocumentConverter.MaxInputBytes / (1024 * 1024)} MB conversion limit."
+            }, statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+        ms.Write(buffer, 0, read);
+    }
+
+    var result = await officeConverter.ConvertToPdfAsync(ms.ToArray(), targetName, ctx.RequestAborted);
+    var remoteIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    if (!result.Success || result.PdfBytes == null)
+    {
+        securityPolicy.RecordAudit(
+            "OfficeConvert",
+            device.DeviceId,
+            device.DeviceName,
+            remoteIp,
+            "/convert",
+            targetName,
+            result.ConverterUnavailable ? "Unavailable" : "Failed",
+            result.Error ?? "Conversion failed");
+        if (result.ConverterUnavailable)
+        {
+            return Results.Json(new
+            {
+                success = false,
+                code = "CONVERTER_UNAVAILABLE",
+                error = result.Error
+            }, statusCode: StatusCodes.Status501NotImplemented);
+        }
+        if (result.UnsupportedFormat)
+        {
+            return Results.BadRequest(new { success = false, code = "UNSUPPORTED_FORMAT", error = result.Error });
+        }
+        return Results.Json(new { success = false, code = "CONVERSION_FAILED", error = result.Error }, statusCode: StatusCodes.Status500InternalServerError);
+    }
+
+    securityPolicy.RecordAudit(
+        "OfficeConvert",
+        device.DeviceId,
+        device.DeviceName,
+        remoteIp,
+        "/convert",
+        targetName,
+        "Allowed",
+        $"Converted {targetName} to PDF ({result.PdfBytes.Length} bytes)");
+    var pdfName = Path.ChangeExtension(targetName, ".pdf") ?? "converted.pdf";
+    return Results.File(result.PdfBytes, "application/pdf", pdfName);
 });
 
 // ==========================================

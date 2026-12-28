@@ -506,7 +506,7 @@ class MainActivity : FlutterActivity() {
             }
 
             val dir = ensureSharedDir()
-            val outFile = File(dir, "${UUID.randomUUID()}_$displayName")
+            var outFile = File(dir, "${UUID.randomUUID()}_$displayName")
             var totalBytes = 0L
 
             contentResolver.openInputStream(uri)?.use { input ->
@@ -528,6 +528,19 @@ class MainActivity : FlutterActivity() {
             if (totalBytes == 0L) {
                 outFile.delete()
                 return mapOf("error" to "Shared file '$displayName' is empty.")
+            }
+
+            // Browser / Chrome / Telegram content:// downloads often omit extensions and use octet-stream.
+            if (!displayName.contains('.')) {
+                val sniffedExt = sniffExtensionFromFile(outFile)
+                if (!sniffedExt.isNullOrEmpty()) {
+                    val renamedName = "$displayName.$sniffedExt"
+                    val renamedFile = File(dir, "${UUID.randomUUID()}_$renamedName")
+                    if (outFile.renameTo(renamedFile)) {
+                        outFile = renamedFile
+                    }
+                    displayName = renamedName
+                }
             }
 
             mapOf(
@@ -625,6 +638,8 @@ class MainActivity : FlutterActivity() {
             "message/rfc822" -> "eml"
             "text/csv", "text/comma-separated-values" -> "csv"
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+            "application/msword", "application/vnd.ms-word" -> "doc"
+            "application/rtf", "text/rtf" -> "rtf"
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
             "application/vnd.ms-excel.sheet.macroenabled.12" -> "xlsm"
             "application/vnd.ms-excel",
@@ -636,6 +651,23 @@ class MainActivity : FlutterActivity() {
             "application/xls",
             "application/x-xls" -> "xls"
             else -> null
+        }
+    }
+
+    private fun sniffExtensionFromFile(file: File): String? {
+        return try {
+            val head = ByteArray(64)
+            val count = file.inputStream().use { it.read(head) }
+            if (count <= 0) return null
+            if (count >= 5 && String(head, 0, 5, Charsets.US_ASCII) == "%PDF-") return "pdf"
+            if (count >= 3 && (head[0].toInt() and 0xFF) == 0xFF && (head[1].toInt() and 0xFF) == 0xD8 && (head[2].toInt() and 0xFF) == 0xFF) return "jpg"
+            if (count >= 4 && (head[0].toInt() and 0xFF) == 0x89 && head[1] == 0x50.toByte() && head[2] == 0x4E.toByte() && head[3] == 0x47.toByte()) return "png"
+            val textHead = String(head, 0, count, Charsets.UTF_8).trimStart().lowercase()
+            if (textHead.startsWith("{\\rtf")) return "rtf"
+            if (textHead.startsWith("<html") || textHead.startsWith("<!doctype")) return "html"
+            null
+        } catch (_: Exception) {
+            null
         }
     }
 

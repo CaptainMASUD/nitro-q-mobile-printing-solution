@@ -3,11 +3,15 @@ import 'package:flutter/material.dart';
 import '../../services/app_controller.dart';
 import '../../services/shared_intent_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
+import '../../widgets/nitro_mobile_artwork.dart';
+import '../../widgets/shadcn_controls.dart';
 
 const _brand = AppColors.brand;
 
-/// Preferences & Settings tab for dark mode, host access, and documentation.
+/// Preferences & Settings tab combining NitroQ soft-neumorphic cards,
+/// custom 3D illustrative clay icons, and crisp shadcn/ui controls.
 class SettingsTab extends StatelessWidget {
   const SettingsTab({
     super.key,
@@ -20,343 +24,522 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onOpenPrintHosts;
   final VoidCallback? onOpenSystemPrintSettings;
 
+  BoxDecoration _neuCardDecoration(bool isDark, {double radius = 26}) {
+    return BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isDark
+            ? const [Color(0xFF212B49), Color(0xFF19223B)]
+            : const [Color(0xFFF7F9FF), Color(0xFFEEF2FB)],
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: AppColors.cardBorder(isDark),
+        width: 0.9,
+      ),
+      boxShadow: AppColors.subtleShadows(isDark),
+    );
+  }
+
+  Widget _iconCradle(bool isDark, Widget child) {
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : const Color(0xFFE7EEFC).withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color: AppColors.cardBorder(isDark),
+          width: 0.85,
+        ),
+      ),
+      child: Center(child: child),
+    );
+  }
+
+  Widget _cardDivider(bool isDark) {
+    return Divider(
+      height: 1,
+      thickness: 1,
+      indent: 72,
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.07)
+          : const Color(0xFFDDE5F6),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final horizontalPad = screenW < 360 ? 14.0 : 20.0;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+      padding: EdgeInsets.fromLTRB(horizontalPad, 10, horizontalPad, 118),
       children: [
         Text(
           'Preferences',
-          style: Theme.of(context)
-              .textTheme
-              .headlineSmall
-              ?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -0.5),
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+                color: colors.onSurface,
+              ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Keep your printing experience simple and private.',
-          style: TextStyle(color: colors.onSurfaceVariant, fontSize: 13),
+        const SizedBox(height: 16),
+
+        // Official NitroQ Brand & Encryption Overview Banner (matching Desktop Settings)
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: _neuCardDecoration(isDark, radius: 26),
+          child: Row(
+            children: [
+              _iconCradle(
+                isDark,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/logos/nitroq_logo_starting.png',
+                    width: 30,
+                    height: 30,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.print_rounded,
+                      color: _brand,
+                      size: 22,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Container(
+                            padding: isDark
+                                ? const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  )
+                                : EdgeInsets.zero,
+                            decoration: isDark
+                                ? BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(8),
+                                  )
+                                : null,
+                            child: Image.asset(
+                              'assets/logos/nitroq_logo_inside.png',
+                              height: 19,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Text(
+                                'NitroQ',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const ShadBadge(
+                          label: 'Local TLS',
+                          accent: AppColors.success,
+                          icon: Icons.verified_user_rounded,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'v2.0.0 • Wi-Fi & PC Printing',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
 
         const SectionHeader('APPEARANCE'),
         Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131926) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.06),
-            ),
-          ),
+          decoration: _neuCardDecoration(isDark),
           child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            child: SwitchListTile.adaptive(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 6,
-              ),
-              secondary: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _brand.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(26),
+              onTap: () => controller.setDarkMode(!controller.darkMode),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
                 ),
-                child: const Icon(
-                  Icons.dark_mode_outlined,
-                  color: _brand,
-                  size: 20,
+                child: Row(
+                  children: [
+                    _iconCradle(
+                      isDark,
+                      MobileSettingsClayIcon(
+                        kind: MobileSettingsIconKind.themeSunMoon,
+                        size: 30,
+                        isDark: isDark,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        'Dark theme',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    ShadSwitch(
+                      value: controller.darkMode,
+                      semanticsLabel: 'Dark theme',
+                      onChanged: controller.setDarkMode,
+                    ),
+                  ],
                 ),
               ),
-              title: const Text(
-                'Dark theme',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-              ),
-              subtitle: const Text(
-                'Use a high-contrast dark interface',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: controller.darkMode,
-              onChanged: controller.setDarkMode,
             ),
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
 
         const SectionHeader('SERVERS & HOSTS'),
         Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131926) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.06),
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            child: ListTile(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 18,
-                vertical: 8,
-              ),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0078D4).withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+          decoration: _neuCardDecoration(isDark),
+          child: Column(
+            children: [
+              TappableScale(
+                scale: 0.985,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: (Platform.isAndroid ||
+                            onOpenSystemPrintSettings != null)
+                        ? const BorderRadius.vertical(top: Radius.circular(26))
+                        : BorderRadius.circular(26),
+                    onTap: onOpenPrintHosts,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: [
+                          _iconCradle(
+                            isDark,
+                            const MobileSettingsClayIcon(
+                              kind: MobileSettingsIconKind.windowsHosts,
+                              size: 30,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Windows Print Hosts',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                    color: colors.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  controller.hosts.isEmpty
+                                      ? 'Pair a Windows PC'
+                                      : '${controller.hosts.length} connected',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ShadBadge(
+                            label: controller.hosts.isEmpty
+                                ? 'Pair'
+                                : '${controller.hosts.length}',
+                            accent: isDark ? AppColors.brandSky : _brand,
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 20,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                child: const Icon(
-                  Icons.dns_rounded,
-                  color: Color(0xFF0078D4),
-                  size: 20,
+              ),
+              if (Platform.isAndroid || onOpenSystemPrintSettings != null) ...[
+                _cardDivider(isDark),
+                TappableScale(
+                  scale: 0.985,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(26),
+                      ),
+                      onTap: onOpenSystemPrintSettings ??
+                          () => SharedIntentService.openSystemPrintSettings(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        child: Row(
+                          children: [
+                            _iconCradle(
+                              isDark,
+                              const MobileSettingsClayIcon(
+                                kind: MobileSettingsIconKind.systemPrint,
+                                size: 30,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Print from Gmail, Chrome & Files',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'System Print Service & Share',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              Icons.open_in_new_rounded,
+                              size: 18,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              title: const Text(
-                'Windows Print Hosts',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-              ),
-              subtitle: Text(
-                controller.hosts.isEmpty
-                    ? 'Add or pair Windows PCs on Wi-Fi'
-                    : '${controller.hosts.length} connected PC${controller.hosts.length == 1 ? '' : 's'}',
-                style: const TextStyle(fontSize: 12),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: onOpenPrintHosts,
-            ),
+              ],
+            ],
           ),
         ),
-        if (Platform.isAndroid || onOpenSystemPrintSettings != null) ...[
-          const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF131926) : Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.06),
-              ),
-            ),
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
-              child: ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 8,
-                ),
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: _brand.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.print_rounded,
-                    color: _brand,
-                    size: 20,
-                  ),
-                ),
-                title: const Text(
-                  'Print from Gmail, Chrome & Files',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
-                subtitle: const Text(
-                  'Turn on NitroQ in Android System Printing, or use Share / Open With',
-                  style: TextStyle(fontSize: 12),
-                ),
-                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-                onTap: onOpenSystemPrintSettings ??
-                    () => SharedIntentService.openSystemPrintSettings(),
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
 
         const SectionHeader('PRINT QUEUE & RETRY'),
         Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131926) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.06),
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SwitchListTile.adaptive(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 4,
+          decoration: _neuCardDecoration(isDark),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: controller.autoRetryEnabled
+                      ? const BorderRadius.vertical(top: Radius.circular(26))
+                      : BorderRadius.circular(26),
+                  onTap: () => controller.saveJobSettings(
+                    autoRetryEnabled: !controller.autoRetryEnabled,
                   ),
-                  secondary: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.success.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
                     ),
-                    child: const Icon(
-                      Icons.autorenew_rounded,
-                      color: AppColors.success,
-                      size: 20,
+                    child: Row(
+                      children: [
+                        _iconCradle(
+                          isDark,
+                          const MobileSettingsClayIcon(
+                            kind: MobileSettingsIconKind.autoRetry,
+                            size: 30,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Auto-retry safe failures',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Retry failed jobs automatically',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        ShadSwitch(
+                          value: controller.autoRetryEnabled,
+                          semanticsLabel: 'Auto-retry safe failures',
+                          onChanged: (v) => controller.saveJobSettings(
+                            autoRetryEnabled: v,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  title: const Text(
-                    'Auto-retry safe failures',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                  ),
-                  subtitle: const Text(
-                    'Retries pre-spool errors; skips uncertain jobs to prevent duplicates',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
-                  value: controller.autoRetryEnabled,
-                  onChanged: (v) => controller.saveJobSettings(autoRetryEnabled: v),
                 ),
-                if (controller.autoRetryEnabled) ...[
-                  Divider(
-                    height: 1,
-                    indent: 58,
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.06)
-                        : Colors.black.withValues(alpha: 0.05),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Max retry attempts',
-                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              ),
+              if (controller.autoRetryEnabled) ...[
+                _cardDivider(isDark),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final textScale =
+                          MediaQuery.textScalerOf(context).scale(1.0);
+                      final stackVertically =
+                          constraints.maxWidth < 330 || textScale > 1.15;
+
+                      final attemptsSelect = ShadSelect<int>(
+                        label: 'Max retry attempts',
+                        isExpanded: true,
+                        compact: true,
+                        prefixIcon: Icons.repeat_rounded,
+                        value: controller.maxRetryAttempts,
+                        items: const [
+                          ShadSelectItem(value: 1, label: '1 attempt'),
+                          ShadSelectItem(value: 2, label: '2 attempts'),
+                          ShadSelectItem(value: 3, label: '3 attempts'),
+                          ShadSelectItem(value: 5, label: '5 attempts'),
+                        ],
+                        onChanged: (n) => controller.saveJobSettings(
+                          maxRetryAttempts: n,
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [1, 2, 3, 5]
-                              .map((n) => ChoiceChip(
-                                    label: Text('$n'),
-                                    selected: controller.maxRetryAttempts == n,
-                                    onSelected: (_) => controller.saveJobSettings(
-                                      maxRetryAttempts: n,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ))
-                              .toList(),
+                      );
+
+                      final intervalSelect = ShadSelect<int>(
+                        label: 'Retry interval',
+                        isExpanded: true,
+                        compact: true,
+                        prefixIcon: Icons.timer_outlined,
+                        value: controller.retryIntervalSeconds,
+                        items: const [
+                          ShadSelectItem(value: 10, label: '10 seconds'),
+                          ShadSelectItem(value: 15, label: '15 seconds'),
+                          ShadSelectItem(value: 30, label: '30 seconds'),
+                          ShadSelectItem(value: 60, label: '60 seconds'),
+                        ],
+                        onChanged: (s) => controller.saveJobSettings(
+                          retryIntervalSeconds: s,
                         ),
-                      ],
-                    ),
+                      );
+
+                      if (stackVertically) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            attemptsSelect,
+                            const SizedBox(height: 12),
+                            intervalSelect,
+                          ],
+                        );
+                      }
+
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: attemptsSelect),
+                          const SizedBox(width: 12),
+                          Expanded(child: intervalSelect),
+                        ],
+                      );
+                    },
                   ),
-                  Divider(
-                    height: 1,
-                    indent: 58,
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.06)
-                        : Colors.black.withValues(alpha: 0.05),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Retry interval',
-                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [10, 15, 30, 60]
-                              .map((s) => ChoiceChip(
-                                    label: Text('${s}s'),
-                                    selected: controller.retryIntervalSeconds == s,
-                                    onSelected: (_) => controller.saveJobSettings(
-                                      retryIntervalSeconds: s,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ))
-                              .toList(),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
 
         const SectionHeader('SYSTEM & PRIVACY'),
         Container(
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131926) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.06),
-            ),
-          ),
+          decoration: _neuCardDecoration(isDark),
           child: Column(
             children: [
               _compactRow(
                 context,
-                icon: Icons.description_outlined,
-                accent: _brand,
+                isDark: isDark,
+                icon: const MobileSettingsClayIcon(
+                  kind: MobileSettingsIconKind.formatsDoc,
+                  size: 28,
+                ),
                 title: 'Supported formats',
-                subtitle: 'PDF, JPG/PNG, DOCX, XLSX, HTML, EML, TXT, CSV',
+                subtitle: 'PDF, Images, Office, Text',
               ),
-              Divider(
-                height: 1,
-                indent: 58,
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.06)
-                    : Colors.black.withValues(alpha: 0.05),
-              ),
+              _cardDivider(isDark),
               _compactRow(
                 context,
-                icon: Icons.router_rounded,
-                accent: AppColors.windowsBlue,
+                isDark: isDark,
+                icon: const MobileSettingsClayIcon(
+                  kind: MobileSettingsIconKind.networkModes,
+                  size: 28,
+                ),
                 title: 'Printing modes',
-                subtitle: 'Windows Agent HTTPS, Wi-Fi IPP, Android spooler',
+                subtitle: 'Agent HTTPS, Wi-Fi IPP, Android',
               ),
-              Divider(
-                height: 1,
-                indent: 58,
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.06)
-                    : Colors.black.withValues(alpha: 0.05),
-              ),
+              _cardDivider(isDark),
               _compactRow(
                 context,
-                icon: Icons.verified_user_outlined,
-                accent: AppColors.success,
+                isDark: isDark,
+                icon: const MobileSettingsClayIcon(
+                  kind: MobileSettingsIconKind.privacyShield,
+                  size: 28,
+                ),
                 title: 'On-device vault',
-                subtitle: 'Tokens and PINs stay encrypted locally; no cloud relay',
+                subtitle: 'Encrypted locally on device',
               ),
             ],
           ),
@@ -365,10 +548,17 @@ class SettingsTab extends StatelessWidget {
 
         Center(
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF182030) : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(20),
+              color: isDark
+                  ? const Color(0xFF19223B)
+                  : const Color(0xFFE7EEFC),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: AppColors.cardBorder(isDark),
+                width: 0.9,
+              ),
+              boxShadow: AppColors.subtleShadows(isDark),
             ),
             child: Text(
               'NITROQ  •  v2.0.0',
@@ -376,7 +566,7 @@ class SettingsTab extends StatelessWidget {
                 fontSize: 11,
                 letterSpacing: 1.2,
                 fontWeight: FontWeight.w800,
-                color: colors.outline,
+                color: colors.onSurfaceVariant,
               ),
             ),
           ),
@@ -387,36 +577,31 @@ class SettingsTab extends StatelessWidget {
 
   Widget _compactRow(
     BuildContext context, {
-    required IconData icon,
-    required Color accent,
+    required bool isDark,
+    required Widget icon,
     required String title,
     required String subtitle,
   }) {
     final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Row(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: isDark ? 0.2 : 0.11),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: accent, size: 18),
-          ),
-          const SizedBox(width: 12),
+          _iconCradle(isDark, icon),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: colors.onSurface,
+                  ),
                 ),
-                const SizedBox(height: 1),
+                const SizedBox(height: 1.5),
                 Text(
                   subtitle,
                   style: TextStyle(

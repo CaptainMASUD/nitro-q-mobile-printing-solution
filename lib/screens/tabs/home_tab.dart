@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
+import '../../models/print_record.dart';
 import '../../models/printer_device.dart';
 import '../../services/app_controller.dart';
 import '../../services/document_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/app_action_menu.dart';
 import '../../widgets/app_transitions.dart';
+import '../../widgets/nitro_mobile_artwork.dart';
 
 const _brand = AppColors.brand;
 
-/// Home dashboard tab displaying quick actions, recent printers, selected
-/// document banner, and entry points for picking documents or photo batches.
+/// Clean soft-neumorphic NitroQ mobile home screen matching the PRINT DESTINATION,
+/// Quick tools, and Print activity composition.
 class HomeTab extends StatelessWidget {
   const HomeTab({
     super.key,
@@ -29,6 +30,10 @@ class HomeTab extends StatelessWidget {
     required this.onPrintTestPage,
     required this.onDeletePrinter,
     this.onOpenSharedFiles,
+    this.onScanQr,
+    this.onPauseJob,
+    this.onResumeJob,
+    this.onOpenLiveSheet,
   });
 
   final AppController controller;
@@ -47,12 +52,19 @@ class HomeTab extends StatelessWidget {
   final void Function(PrinterDevice p) onPrintTestPage;
   final Future<void> Function(PrinterDevice p) onDeletePrinter;
   final VoidCallback? onOpenSharedFiles;
+  final VoidCallback? onScanQr;
+  final Future<void> Function(PrintRecord record)? onPauseJob;
+  final Future<void> Function(PrintRecord record)? onResumeJob;
+  final ValueChanged<String?>? onOpenLiveSheet;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final printers = controller.sortedPrinters;
+    final activePrinter = controller.defaultPrinter ??
+        (printers.isNotEmpty ? printers.first : null);
+    final history = controller.history;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final horizontalPadding =
         screenWidth < 360 ? 14.0 : (screenWidth < 400 ? 18.0 : 20.0);
@@ -61,165 +73,79 @@ class HomeTab extends StatelessWidget {
       onRefresh: onRefreshStatuses,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding:
-            EdgeInsets.fromLTRB(horizontalPadding, 10, horizontalPadding, 24),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          8,
+          horizontalPadding,
+          118,
+        ),
         children: [
-          _buildHeroBanner(isDark),
+          _buildPrintDestinationHero(
+            context,
+            activePrinter: activePrinter,
+            printers: printers,
+            isDark: isDark,
+            colors: colors,
+          ),
           if (selected != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             _buildSelectedDocCard(selected!, isDark, colors),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
 
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const Flexible(
-                child: Text(
-                  'Quick Actions',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Get started quickly',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _buildQuickActionCard(
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        const Icon(
-                          Icons.desktop_windows_rounded,
-                          color: Color(0xFF1A56EE),
-                          size: 24,
-                        ),
-                        Positioned(
-                          bottom: -2,
-                          right: -3,
-                          child: Container(
-                            padding: const EdgeInsets.all(1.5),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF1A56EE),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.add_rounded,
-                              size: 9,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    iconBg: const Color(0xFFE8F1FD),
-                    title: 'Add Windows\nShared Printer',
-                    onTap: onAddWindowsPrinter,
-                    isDark: isDark,
-                    colors: colors,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildQuickActionCard(
-                    icon: const Icon(
-                      Icons.print_rounded,
-                      color: Color(0xFF7C3AED),
-                      size: 24,
-                    ),
-                    iconBg: const Color(0xFFEDE9FE),
-                    title: 'My Printers',
-                    subtitle: 'Manage & view',
-                    onTap: () => onSwitchTab(1),
-                    isDark: isDark,
-                    colors: colors,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildQuickActionCard(
-                    icon: const Icon(
-                      Icons.search_rounded,
-                      color: Color(0xFF16A34A),
-                      size: 24,
-                    ),
-                    iconBg: const Color(0xFFDCFCE7),
-                    title: 'Find Printers\nNearby',
-                    subtitle: 'Discover on Wi-Fi',
-                    onTap: () {
-                      onSwitchTab(1);
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        onDiscoverScan();
-                      });
-                    },
-                    isDark: isDark,
-                    colors: colors,
-                  ),
-                ),
-              ],
+          Text(
+            'Quick tools',
+            style: TextStyle(
+              fontSize: 19.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
+              color: colors.onSurface,
             ),
           ),
+          const SizedBox(height: 12),
+          _buildQuickToolsRow(isDark),
           const SizedBox(height: 24),
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Flexible(
+              Flexible(
                 child: Text(
-                  'Recent Printers',
+                  'Print activity',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
-                    letterSpacing: -0.3,
+                    fontSize: 19.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                    color: colors.onSurface,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               InkWell(
-                onTap: () => onSwitchTab(1),
-                borderRadius: BorderRadius.circular(8),
+                onTap: () => onSwitchTab(2),
+                borderRadius: BorderRadius.circular(10),
                 child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'View All',
+                        'View all',
                         style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
                           color: _brand,
                         ),
                       ),
-                      SizedBox(width: 2),
-                      Icon(Icons.chevron_right_rounded, size: 16, color: _brand),
+                      SizedBox(width: 3),
+                      Icon(
+                        Icons.north_east_rounded,
+                        size: 16,
+                        color: _brand,
+                      ),
                     ],
                   ),
                 ),
@@ -227,520 +153,583 @@ class HomeTab extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          if (printers.isNotEmpty)
-            for (final p in printers.take(3)) ...[
-              _buildRecentPrinterCard(p, isDark, colors),
+          if (history.isEmpty)
+            _buildEmptyPrintActivityCard(isDark, colors)
+          else
+            for (final record in history.take(4)) ...[
+              _buildPrintActivityRow(
+                context,
+                record: record,
+                isDark: isDark,
+                colors: colors,
+              ),
               const SizedBox(height: 10),
-            ]
-          else ...[
-            _buildRecentPrinterEmptyState(isDark, colors),
-            const SizedBox(height: 10),
-          ],
-
-          const SizedBox(height: 6),
-          _buildPrintDocumentsBanner(isDark, colors),
-          const SizedBox(height: 10),
-          _buildMultiPhotoBanner(isDark, colors),
-          if (onOpenSharedFiles != null) ...[
-            const SizedBox(height: 10),
-            _buildSharedFilesBanner(isDark, colors),
-          ],
+            ],
         ],
       ),
     );
   }
 
-  Widget _buildHeroBanner(bool isDark) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF154EE5), Color(0xFF2566F8), Color(0xFF3886FB)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF154EE5).withValues(alpha: 0.35),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final maxWidth = constraints.maxWidth;
-            final isCompact = maxWidth < 360;
-            final illustrationWidth = isCompact ? 104.0 : 124.0;
-            final textRightPadding = illustrationWidth + 6.0;
-
-            return Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned(
-                  right: -20,
-                  bottom: -30,
-                  child: Container(
-                    width: 170,
-                    height: 170,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 40,
-                  top: -20,
-                  child: Container(
-                    width: 100,
-                    height: 100,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.06),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 6,
-                  top: 10,
-                  bottom: 10,
-                  child: Center(
-                    child: SizedBox(
-                      width: illustrationWidth,
-                      child: const FittedBox(
-                        fit: BoxFit.contain,
-                        child: HeroPrinterIllustration(),
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(16, 18, textRightPadding, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Print anywhere\non your network',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: isCompact ? 19 : 21,
-                          fontWeight: FontWeight.w900,
-                          height: 1.18,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Wi-Fi, Windows PC & USB printers in one tap.',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.88),
-                          fontSize: isCompact ? 11 : 12,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TappableScale(
-                        scale: 0.96,
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: busy ? null : onPickFile,
-                            borderRadius: BorderRadius.circular(24),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(24),
-                                boxShadow: AppColors.subtleShadows(false),
-                              ),
-                              child: const FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.add_rounded,
-                                      size: 16,
-                                      color: Color(0xFF154EE5),
-                                    ),
-                                    SizedBox(width: 5),
-                                    Text(
-                                      'Choose Document',
-                                      style: TextStyle(
-                                        color: Color(0xFF154EE5),
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                    SizedBox(width: 6),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 16,
-                                      color: Color(0xFF154EE5),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickActionCard({
-    required Widget icon,
-    required Color iconBg,
-    required String title,
-    String? subtitle,
-    required VoidCallback onTap,
+  Widget _buildPrintDestinationHero(
+    BuildContext context, {
+    required PrinterDevice? activePrinter,
+    required List<PrinterDevice> printers,
     required bool isDark,
     required ColorScheme colors,
   }) {
-    return TappableScale(
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 128),
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-            decoration: BoxDecoration(
-              color: AppColors.cardFill(isDark),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: AppColors.cardBorder(isDark),
+    final bool? online = activePrinter != null
+        ? controller.printerOnlineStatus[activePrinter.id]
+        : null;
+    final health = activePrinter != null
+        ? controller.printerHealth[activePrinter.id]
+        : null;
+
+    final String printerTitle = activePrinter?.name ?? 'Add a printer';
+    final Color statusColor;
+
+    if (activePrinter == null) {
+      statusColor = colors.onSurfaceVariant.withValues(alpha: 0.55);
+    } else if (online == false) {
+      statusColor = AppColors.danger;
+    } else if (health?.hasCriticalFault == true) {
+      statusColor = AppColors.warning;
+    } else {
+      statusColor = const Color(0xFF18C97E);
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: AppColors.cardBorder(isDark),
+          width: 0.9,
+        ),
+        boxShadow: isDark
+            ? AppColors.subtleShadows(true)
+            : [
+                BoxShadow(
+                  color: const Color(0xFF6B7AA8).withValues(alpha: 0.20),
+                  blurRadius: 20,
+                  offset: const Offset(6, 10),
+                ),
+              ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: CustomPaint(
+          painter: _HeroWaveBackgroundPainter(isDark: isDark),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: () => _openPrinterPickerSheet(context, printers),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final maxW = constraints.maxWidth;
+                  final isCompact = maxW < 340;
+                  final artSize =
+                      isCompact ? 106.0 : (maxW > 440 ? 156.0 : 134.0);
+                  final rightPad = artSize - (isCompact ? 12.0 : 6.0);
+
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned(
+                            right: isCompact ? -6 : 2,
+                            bottom: 0,
+                            top: 4,
+                            child: Center(
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Positioned(
+                                    bottom: 6,
+                                    child: Container(
+                                      width: artSize * 0.78,
+                                      height: 16,
+                                      decoration: BoxDecoration(
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        gradient: RadialGradient(
+                                          colors: [
+                                            const Color(0xFF1E3A8A).withValues(
+                                              alpha: isDark ? 0.42 : 0.16,
+                                            ),
+                                            Colors.transparent,
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  MobileHeroPrinterArtwork(size: artSize),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              isCompact ? 16 : 20,
+                              14,
+                              rightPad,
+                              10,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    'Print anywhere\non your network',
+                                    style: TextStyle(
+                                      fontSize: isCompact ? 17.5 : 20.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.65,
+                                      height: 1.08,
+                                      color: isDark
+                                          ? const Color(0xFFF4F7FF)
+                                          : const Color(0xFF06123E),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  'Wi-Fi, Windows PC & USB',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: isCompact ? 11.5 : 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: -0.1,
+                                    color: isDark
+                                        ? const Color(0xFFB4C5EE)
+                                        : const Color(0xFF3E4F7A),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TappableScale(
+                                  scale: 0.96,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          Color(0xFF0D56DF),
+                                          Color(0xFF003EB8),
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: const Color(0xFF0040C0)
+                                              .withValues(alpha: 0.28),
+                                          blurRadius: 12,
+                                          offset: const Offset(0, 5),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Material(
+                                      type: MaterialType.transparency,
+                                      child: InkWell(
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        onTap: busy ? null : onPickFile,
+                                        child: Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: isCompact ? 12 : 15,
+                                            vertical: isCompact ? 7.5 : 8.5,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.add_rounded,
+                                                size: isCompact ? 16 : 18,
+                                                color: Colors.white,
+                                              ),
+                                              const SizedBox(width: 5),
+                                              Flexible(
+                                                child: Text(
+                                                  'Choose Document',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: isCompact
+                                                        ? 12.0
+                                                        : 13.0,
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: -0.1,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        margin: EdgeInsets.fromLTRB(
+                          isCompact ? 10 : 14,
+                          0,
+                          isCompact ? 10 : 14,
+                          10,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : Colors.white.withValues(alpha: 0.68),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.10)
+                                : Colors.white.withValues(alpha: 0.90),
+                            width: 0.9,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: statusColor.withValues(alpha: 0.45),
+                                    blurRadius: 6,
+                                    spreadRadius: 1,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      printerTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.0,
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                  if (activePrinter != null)
+                                    Flexible(
+                                      child: Text(
+                                        ' • ${online == false ? 'Offline' : (health?.hasCriticalFault == true ? 'Check' : 'Ready')}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: (maxW * 0.42).clamp(80.0, 180.0),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      activePrinter == null
+                                          ? 'Choose printer'
+                                          : 'Change printer',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.0,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark
+                                            ? AppColors.brandSky
+                                            : const Color(0xFF0044CC),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: isDark
+                                        ? AppColors.brandSky
+                                        : const Color(0xFF0044CC),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
-              boxShadow: AppColors.subtleShadows(isDark),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPrinterPickerSheet(
+    BuildContext context,
+    List<PrinterDevice> printers,
+  ) async {
+    if (printers.isEmpty) {
+      onSwitchTab(1);
+      return;
+    }
+
+    await AppModal.showGlassBottomSheet<void>(
+      context: context,
+      builder: (ctx) {
+        final colors = Theme.of(ctx).colorScheme;
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: iconBg,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Center(child: icon),
-                ),
-                const SizedBox(height: 10),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                      height: 1.2,
-                    ),
+                Text(
+                  'Choose print destination',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: colors.onSurface,
                   ),
                 ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 3),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      subtitle,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
+                const SizedBox(height: 4),
+                Text(
+                  'Select your default printer for one-tap printing.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                for (final p in printers) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () {
+                        controller.setDefaultPrinter(p.id);
+                        Navigator.of(ctx).pop();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.id == controller.defaultPrinterId
+                              ? _brand.withValues(alpha: isDark ? 0.22 : 0.09)
+                              : (isDark
+                                  ? const Color(0xFF171C30)
+                                  : const Color(0xFFF6F7FE)),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: p.id == controller.defaultPrinterId
+                                ? _brand.withValues(alpha: 0.45)
+                                : AppColors.cardBorder(isDark),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: (p.isIpp ? _brand : AppColors.windowsBlue)
+                                    .withValues(alpha: isDark ? 0.20 : 0.11),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: AppColors.cardBorder(isDark),
+                                  width: 0.85,
+                                ),
+                              ),
+                              child: Center(
+                                child: MobilePrinterClayIcon(
+                                  kind: p.isIpp
+                                      ? MobilePrinterIconKind.printerDeviceIpp
+                                      : MobilePrinterIconKind.printerDeviceWindows,
+                                  size: 32,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    p.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  Text(
+                                    p.isIpp
+                                        ? 'Wi-Fi IPP • ${p.host}'
+                                        : 'Windows PC • ${p.host}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (p.id == controller.defaultPrinterId)
+                              const Icon(
+                                Icons.check_circle_rounded,
+                                color: _brand,
+                                size: 22,
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRecentPrinterCard(
-    PrinterDevice p,
-    bool isDark,
-    ColorScheme colors,
-  ) {
-    final isDefault = p.id == controller.defaultPrinterId;
-    final isOnline = controller.printerOnlineStatus[p.id];
-    final health = controller.printerHealth[p.id];
-    final statusColor = switch (isOnline) {
-      true => health?.hasCriticalFault == true
-          ? AppColors.warning
-          : const Color(0xFF16A34A),
-      false => colors.error,
-      null => colors.outline.withValues(alpha: 0.45),
-    };
-    final subtitleText = health?.hasCriticalFault == true
-        ? (health!.primaryAlertMessage ?? 'Printer attention required')
-        : (health != null && health.activeJobs > 0
-            ? '${p.isIpp ? 'IPP' : 'Windows'} • ${health.activeJobs} active'
-            : (p.groupName.trim().isNotEmpty
-                ? '${p.isIpp ? 'IPP' : 'Windows'} • ${p.groupName}'
-                : (p.isIpp ? 'IPP (Network)' : 'Windows SMB')));
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => onEditPrinter(p),
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF131926) : Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.06),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color:
-                      isDark ? const Color(0xFF1E283D) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  p.isIpp ? Icons.print_rounded : Icons.desktop_windows_rounded,
-                  color: p.isIpp ? _brand : const Color(0xFF0078D4),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                const SizedBox(height: 6),
+                Row(
                   children: [
-                    Text(
-                      p.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          onSwitchTab(1);
+                        },
+                        icon: const MobilePrinterClayIcon(
+                          kind: MobilePrinterIconKind.printerDeviceIpp,
+                          size: 20,
+                        ),
+                        label: const Text('All Printers'),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: statusColor,
-                            shape: BoxShape.circle,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          if (onScanQr != null) {
+                            onScanQr!();
+                          } else {
+                            onAddWindowsPrinter();
+                          }
+                        },
+                        icon: const MobileButtonClayBadge(
+                          child: MobileHostClayIcon(
+                            kind: MobileHostIconKind.qrScan,
+                            size: 16,
                           ),
                         ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            subtitleText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: health?.hasCriticalFault == true
-                                  ? AppColors.warning
-                                  : colors.onSurfaceVariant,
-                              fontWeight: health?.hasCriticalFault == true
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Tooltip(
-                          message: p.isFavorite ? 'Remove favorite' : 'Favorite',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () => controller.toggleFavorite(p),
-                            child: Padding(
-                              padding: const EdgeInsets.all(2),
-                              child: Icon(
-                                p.isFavorite
-                                    ? Icons.star_rounded
-                                    : Icons.star_outline_rounded,
-                                size: 15,
-                                color: p.isFavorite
-                                    ? AppColors.warning
-                                    : colors.outline,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                        label: const Text('Scan QR'),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 6),
-              if (isDefault)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDCFCE7),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.check_rounded,
-                        size: 12,
-                        color: Color(0xFF16A34A),
-                      ),
-                      SizedBox(width: 3),
-                      Text(
-                        'Default',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF16A34A),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF1E293B)
-                        : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    isOnline == true ? 'Online' : 'Offline',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: isOnline == true
-                          ? const Color(0xFF16A34A)
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              const SizedBox(width: 5),
-              AppActionMenuButton<String>(
-                compact: true,
-                menuTitle: p.name,
-                menuSubtitle:
-                    p.isIpp ? 'IPP • ${p.host}:${p.port}' : 'Windows • ${p.host}',
-                menuIcon: p.isIpp ? Icons.wifi_rounded : Icons.print_rounded,
-                menuAccent: p.isIpp ? _brand : AppColors.windowsBlue,
-                items: buildPrinterMenuItems(isDefault: isDefault),
-                onSelected: (action) {
-                  switch (action) {
-                    case 'default':
-                      controller.setDefaultPrinter(p.id);
-                      break;
-                    case 'edit':
-                      onEditPrinter(p);
-                      break;
-                    case 'test_page':
-                      onPrintTestPage(p);
-                      break;
-                    case 'delete':
-                      onDeletePrinter(p);
-                      break;
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRecentPrinterEmptyState(bool isDark, ColorScheme colors) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131926) : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : Colors.black.withValues(alpha: 0.06),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE8F1FD),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.print_outlined, color: _brand, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'No printers saved yet',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Add a Windows PC printer or search Wi-Fi',
-                  style:
-                      TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant),
-                ),
               ],
             ),
           ),
-          TextButton(
-            onPressed: () => onSwitchTab(1),
-            child:
-                const Text('Add', style: TextStyle(fontWeight: FontWeight.w800)),
+        );
+      },
+    );
+  }
+
+  Widget _buildQuickToolsRow(bool isDark) {
+    final hasFileAccess = controller.hosts.any((h) => h.hasFileAccess);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: MobileQuickToolTile(
+            kind: MobileQuickToolKind.files,
+            label: 'Files',
+            onTap: () {
+              if (!busy) onPickFile();
+            },
           ),
-        ],
-      ),
+        ),
+        Expanded(
+          child: MobileQuickToolTile(
+            kind: MobileQuickToolKind.photos,
+            label: 'Photos',
+            onTap: () {
+              if (!busy) onPickPhotos();
+            },
+          ),
+        ),
+        Expanded(
+          child: MobileQuickToolTile(
+            kind: MobileQuickToolKind.pcFolders,
+            label: 'PC folders',
+            badgeDot: hasFileAccess,
+            onTap: () {
+              if (busy) return;
+              if (onOpenSharedFiles != null) {
+                onOpenSharedFiles!();
+              } else {
+                onSwitchTab(1);
+              }
+            },
+          ),
+        ),
+        Expanded(
+          child: MobileQuickToolTile(
+            kind: MobileQuickToolKind.scanQr,
+            label: 'Scan QR',
+            onTap: () {
+              if (busy) return;
+              if (onScanQr != null) {
+                onScanQr!();
+              } else {
+                onSwitchTab(1);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  onDiscoverScan();
+                });
+              }
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -754,45 +743,22 @@ class HomeTab extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF131926) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : Colors.black.withValues(alpha: 0.06),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF212842), Color(0xFF1B2138)]
+              : const [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.cardBorder(isDark), width: 0.9),
+        boxShadow: AppColors.subtleShadows(isDark),
       ),
       child: Column(
         children: [
           Row(
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: doc.extension == 'pdf'
-                      ? const Color(0xFFEF4444).withValues(alpha: 0.12)
-                      : _brand.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(
-                  doc.isPhotoBatch
-                      ? Icons.photo_library_rounded
-                      : (doc.extension == 'pdf'
-                          ? Icons.picture_as_pdf_rounded
-                          : Icons.description_rounded),
-                  color:
-                      doc.extension == 'pdf' ? const Color(0xFFEF4444) : _brand,
-                  size: 24,
-                ),
-              ),
+              MobileDocTypeBadge(fileName: doc.name, size: 46),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -804,7 +770,7 @@ class HomeTab extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
-                        fontSize: 14,
+                        fontSize: 14.5,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -841,10 +807,9 @@ class HomeTab extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
-                    Icons.warning_amber_rounded,
-                    size: 16,
-                    color: Color(0xFFD97706),
+                  const MobileHostClayIcon(
+                    kind: MobileHostIconKind.toastWarning,
+                    size: 18,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -864,7 +829,7 @@ class HomeTab extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -872,9 +837,7 @@ class HomeTab extends StatelessWidget {
                   onPressed: busy ? null : onPreview,
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, 44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    shape: const StadiumBorder(),
                   ),
                   icon: const Icon(Icons.visibility_outlined, size: 18),
                   label: const Text('Preview'),
@@ -882,16 +845,50 @@ class HomeTab extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: FilledButton.icon(
-                  onPressed: busy ? null : onShowPrintOptions,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  height: 44,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF38A4FF), Color(0xFF1E4EEB)],
+                    ),
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _brand.withValues(alpha: 0.28),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: busy ? null : onShowPrintOptions,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          MobileButtonClayBadge(
+                            child: MobilePrinterClayIcon(
+                              kind: MobilePrinterIconKind.printerDeviceIpp,
+                              size: 15,
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Print now',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  icon: const Icon(Icons.print_rounded, size: 18),
-                  label: const Text('Print now'),
                 ),
               ),
             ],
@@ -901,435 +898,368 @@ class HomeTab extends StatelessWidget {
     );
   }
 
-  Widget _buildPrintDocumentsBanner(bool isDark, ColorScheme colors) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: busy ? null : onPickFile,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF141F36) : const Color(0xFFEFF4FE),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : const Color(0xFF2E4CEE).withValues(alpha: 0.08),
+  Widget _buildPrintActivityRow(
+    BuildContext context, {
+    required PrintRecord record,
+    required bool isDark,
+    required ColorScheme colors,
+  }) {
+    final active = record.isActiveQueueItem;
+    final paused = record.isPaused;
+    final pctInt = record.effectiveProgressPercent;
+    final double? pct = pctInt != null ? pctInt / 100.0 : null;
+
+    final String subtitleText;
+    if (active) {
+      if (record.pageCount > 0) {
+        subtitleText =
+            '${paused ? 'Paused' : 'Printing'} • ${record.pagesPrinted} of ${record.pageCount} pages';
+      } else {
+        subtitleText =
+            '${record.normalizedStatusLabel} • ${record.destination}';
+      }
+    } else {
+      subtitleText = _formatRelativeDate(record.date);
+    }
+
+    return TappableScale(
+      scale: 0.985,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () {
+            if (active && onOpenLiveSheet != null) {
+              onOpenLiveSheet!(record.id);
+            } else {
+              onSwitchTab(2);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isDark
+                    ? const [Color(0xFF212842), Color(0xFF1B2138)]
+                    : const [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
+              ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: AppColors.cardBorder(isDark),
+                width: 0.9,
+              ),
+              boxShadow: AppColors.subtleShadows(isDark),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF2E4CEE)
-                    .withValues(alpha: isDark ? 0.15 : 0.05),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color:
-                      isDark ? const Color(0xFF1E2D4E) : const Color(0xFFDCE7FD),
-                  borderRadius: BorderRadius.circular(14),
+            child: Row(
+              children: [
+                MobileDocTypeBadge(fileName: record.fileName, size: 46),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        record.fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitleText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (active) ...[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: pct,
+                            minHeight: 5.5,
+                            backgroundColor: isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : const Color(0xFFD8E4FC),
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              _brand,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                child: const Icon(
-                  Icons.description_outlined,
-                  color: Color(0xFF1A56EE),
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Print Documents',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 15,
-                        letterSpacing: -0.2,
+                const SizedBox(width: 10),
+                if (active)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      if (paused) {
+                        if (record.canResume && onResumeJob != null) {
+                          onResumeJob!(record);
+                        } else if (onOpenLiveSheet != null) {
+                          onOpenLiveSheet!(record.id);
+                        }
+                      } else {
+                        if (record.canPause && onPauseJob != null) {
+                          onPauseJob!(record);
+                        } else if (onOpenLiveSheet != null) {
+                          onOpenLiveSheet!(record.id);
+                        }
+                      }
+                    },
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? _brand.withValues(alpha: 0.28)
+                            : const Color(0xFFDFEAFF),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                        size: 19,
+                        color: isDark ? AppColors.brandSky : _brand,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'PDF, DOCX, XLSX, PPTX, Images and more',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                width: 38,
-                height: 38,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF1A56EE),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white,
-                  size: 18,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMultiPhotoBanner(bool isDark, ColorScheme colors) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: busy ? null : onPickPhotos,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          decoration: BoxDecoration(
-            color: AppColors.cardFill(isDark),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.cardBorder(isDark)),
-            boxShadow: AppColors.subtleShadows(isDark),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF8B5CF6)
-                      .withValues(alpha: isDark ? 0.22 : 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.photo_library_rounded,
-                  color: Color(0xFF7C3AED),
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Print Multiple Photos',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '1, 2, or 4 photos per page grid',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: colors.onSurfaceVariant,
-                size: 22,
-              ),
-            ],
+                  )
+                else
+                  _buildStatusPill(record, isDark),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildSharedFilesBanner(bool isDark, ColorScheme colors) {
-    final fileHostCount = controller.hosts.where((h) => h.hasFileAccess).length;
-    final hasAnyFileAccess = fileHostCount > 0;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: busy ? null : onOpenSharedFiles,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+  Widget _buildStatusPill(PrintRecord record, bool isDark) {
+    final bool failed = record.isFailed || record.isCancelled;
+    final Color color =
+        failed ? AppColors.danger : const Color(0xFF16A34A);
+    final IconData icon =
+        failed ? Icons.close_rounded : Icons.check_rounded;
+    final String label = failed ? record.status : 'Printed';
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
           decoration: BoxDecoration(
-            color: AppColors.cardFill(isDark),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.cardBorder(isDark)),
-            boxShadow: AppColors.subtleShadows(isDark),
+            color: color.withValues(alpha: isDark ? 0.24 : 0.14),
+            shape: BoxShape.circle,
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: (hasAnyFileAccess
-                          ? AppColors.windowsBlue
-                          : AppColors.indigoAccent)
-                      .withValues(alpha: isDark ? 0.22 : 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(
-                  hasAnyFileAccess
-                      ? Icons.folder_shared_rounded
-                      : Icons.lock_outline_rounded,
-                  color: hasAnyFileAccess
-                      ? AppColors.windowsBlue
-                      : AppColors.indigoAccent,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'PC Shared Folders',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      hasAnyFileAccess
-                          ? 'File PIN protected • $fileHostCount authorized PC${fileHostCount == 1 ? '' : 's'}'
-                          : 'Print Only mode • Secure File QR required for folders',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                hasAnyFileAccess
-                    ? Icons.chevron_right_rounded
-                    : Icons.verified_user_outlined,
-                color: colors.onSurfaceVariant,
-                size: 22,
-              ),
-            ],
+          child: Icon(icon, size: 14, color: color),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: color,
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyPrintActivityCard(bool isDark, ColorScheme colors) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF212842), Color(0xFF1B2138)]
+              : const [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
+        ),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: AppColors.cardBorder(isDark), width: 0.9),
+        boxShadow: AppColors.subtleShadows(isDark),
+      ),
+      child: Column(
+        children: [
+          const MobileEmptyPrinterArtwork(size: 86),
+          const SizedBox(height: 10),
+          Text(
+            'No print jobs yet',
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
+              color: colors.onSurface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Tap Files, Photos, or + below to start printing.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  static String _formatRelativeDate(DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final date = DateTime(local.year, local.month, local.day);
+    final diff = today.difference(date).inDays;
+
+    final hour24 = local.hour;
+    final hour12 = hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
+    final min = local.minute.toString().padLeft(2, '0');
+    final amPm = hour24 >= 12 ? 'PM' : 'AM';
+
+    if (diff == 0) return 'Today, $hour12:$min $amPm';
+    if (diff == 1) return 'Yesterday';
+    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
   }
 }
 
-/// Decorative 3D isometric printer graphic displayed on the Home hero card.
-class HeroPrinterIllustration extends StatelessWidget {
-  const HeroPrinterIllustration({super.key});
+/// Renders the soft ice-blue gradient and curved translucent wave ribbons
+/// behind the 3D wireless printer illustration on the Home hero banner.
+class _HeroWaveBackgroundPainter extends CustomPainter {
+  const _HeroWaveBackgroundPainter({required this.isDark});
+
+  final bool isDark;
 
   @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: SizedBox(
-        width: 135,
-        height: 140,
-        child: Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.center,
-          children: [
-            Positioned(
-              top: 0,
-              right: 28,
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.wifi_rounded,
-                  color: Colors.white,
-                  size: 24,
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 6,
-              right: 0,
-              child: SizedBox(
-                width: 125,
-                height: 105,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      top: 18,
-                      left: 6,
-                      right: 6,
-                      height: 58,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFFFFFFF), Color(0xFFE2E8F0)],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.28),
-                              blurRadius: 10,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
-                        ),
-                        child: Stack(
-                          children: [
-                            Positioned(
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              height: 16,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.8),
-                                  borderRadius: const BorderRadius.vertical(
-                                    top: Radius.circular(12),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 12,
-                              left: 14,
-                              right: 14,
-                              height: 6,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF1E293B),
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 21,
-                              right: 14,
-                              child: Container(
-                                width: 5,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF22C55E),
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF22C55E)
-                                          .withValues(alpha: 0.9),
-                                      blurRadius: 4,
-                                      spreadRadius: 1,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 2,
-                      left: 26,
-                      right: 26,
-                      height: 24,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(4),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
-                              blurRadius: 3,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 0,
-                      left: 20,
-                      width: 74,
-                      height: 46,
-                      child: Transform(
-                        transform: Matrix4.identity()
-                          ..setEntry(3, 2, 0.002)
-                          ..rotateX(0.28),
-                        alignment: Alignment.topCenter,
-                        child: Container(
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(4),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.18),
-                                blurRadius: 6,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                height: 18,
-                                width: double.infinity,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF3B82F6)
-                                      .withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                                child: const Icon(
-                                  Icons.image_rounded,
-                                  size: 12,
-                                  color: Color(0xFF2563EB),
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Container(
-                                height: 2,
-                                width: 32,
-                                color: const Color(0xFF94A3B8),
-                              ),
-                              const SizedBox(height: 2),
-                              Container(
-                                height: 2,
-                                width: 50,
-                                color: const Color(0xFFCBD5E1),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final rect = Offset.zero & size;
+
+    // 1. Soft diagonal ice-blue / deep-indigo base gradient
+    final basePaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isDark
+            ? const [
+                Color(0xFF151F3E),
+                Color(0xFF192954),
+                Color(0xFF1F3878),
+              ]
+            : const [
+                Color(0xFFF3F6FF),
+                Color(0xFFE7EEFF),
+                Color(0xFFD6E4FF),
+              ],
+        stops: const [0.0, 0.54, 1.0],
+      ).createShader(rect);
+    canvas.drawRect(rect, basePaint);
+
+    // 2. Primary sweeping S-curve wave ribbon from upper-right down to bottom-mid
+    final wave1 = Path()
+      ..moveTo(w * 0.96, 0)
+      ..cubicTo(
+        w * 0.74,
+        h * 0.14,
+        w * 0.55,
+        h * 0.34,
+        w * 0.44,
+        h * 0.74,
+      )
+      ..quadraticBezierTo(w * 0.40, h * 0.90, w * 0.36, h)
+      ..lineTo(w, h)
+      ..lineTo(w, 0)
+      ..close();
+
+    canvas.drawPath(
+      wave1,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: isDark
+              ? [
+                  const Color(0xFF2B52B8).withValues(alpha: 0.34),
+                  const Color(0xFF1D367A).withValues(alpha: 0.16),
+                ]
+              : [
+                  const Color(0xFFB5CFFF).withValues(alpha: 0.52),
+                  const Color(0xFFDCE8FF).withValues(alpha: 0.30),
+                ],
+        ).createShader(rect),
+    );
+
+    // Glossy edge highlight along the leading S-curve
+    final wave1Edge = Path()
+      ..moveTo(w * 0.96, 0)
+      ..cubicTo(
+        w * 0.74,
+        h * 0.14,
+        w * 0.55,
+        h * 0.34,
+        w * 0.44,
+        h * 0.74,
+      )
+      ..quadraticBezierTo(w * 0.40, h * 0.90, w * 0.36, h);
+
+    canvas.drawPath(
+      wave1Edge,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = Colors.white.withValues(alpha: isDark ? 0.12 : 0.82),
+    );
+
+    // 3. Secondary deeper curved sheen tucked behind the printer right edge
+    final wave2 = Path()
+      ..moveTo(w, h * 0.08)
+      ..cubicTo(
+        w * 0.78,
+        h * 0.24,
+        w * 0.65,
+        h * 0.52,
+        w * 0.54,
+        h,
+      )
+      ..lineTo(w, h)
+      ..close();
+
+    canvas.drawPath(
+      wave2,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: isDark
+              ? [
+                  const Color(0xFF3666D6).withValues(alpha: 0.28),
+                  const Color(0xFF1A2F6E).withValues(alpha: 0.12),
+                ]
+              : [
+                  const Color(0xFF9AC0FF).withValues(alpha: 0.38),
+                  const Color(0xFFC5DBFF).withValues(alpha: 0.26),
+                ],
+        ).createShader(rect),
     );
   }
+
+  @override
+  bool shouldRepaint(covariant _HeroWaveBackgroundPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }

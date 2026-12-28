@@ -4,7 +4,9 @@ import '../../widgets/app_glass_popup.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
 import '../models/host_models.dart';
+import '../theme/nitro_neumorphic.dart';
 import '../widgets/host_ui_widgets.dart';
+import '../widgets/nitro_3d_icons.dart';
 
 class HostJobsView extends StatefulWidget {
   const HostJobsView({
@@ -57,7 +59,7 @@ class _HostJobsViewState extends State<HostJobsView> {
       builder: (_) => const AppConfirmDialog(
         title: 'Clear Print History?',
         message:
-            'Remove completed and historical print job logs from the Windows Agent?',
+            'Remove finished and old print job history from this PC?',
         confirmLabel: 'Clear History',
         isDestructive: true,
         icon: Icons.delete_sweep_rounded,
@@ -120,18 +122,24 @@ class _HostJobsViewState extends State<HostJobsView> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
+                const SizedBox(width: 10),
+                NitroNeuPillButton(
                   onPressed: widget.onRefresh,
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
-                  label: const Text('Refresh'),
+                  leading: const NitroAnimatedIcon(
+                    kind: NitroIconKind.refresh,
+                    size: 16,
+                  ),
+                  label: 'Refresh',
                 ),
                 const SizedBox(width: 8),
-                OutlinedButton.icon(
+                NitroNeuPillButton(
                   onPressed: widget.jobs.isEmpty ? null : _confirmClear,
-                  icon: const Icon(Icons.delete_outline_rounded,
-                      size: 17, color: AppColors.danger),
-                  label: const Text('Clear'),
+                  leading: const NitroAnimatedIcon(
+                    kind: NitroIconKind.clearTrash,
+                    size: 17,
+                    hoverable: true,
+                  ),
+                  label: 'Clear',
                 ),
               ],
             ),
@@ -155,11 +163,10 @@ class _HostJobsViewState extends State<HostJobsView> {
             padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
             child: Column(
               children: [
-                Icon(Icons.receipt_long_rounded,
-                    size: 40, color: colors.onSurfaceVariant),
-                const SizedBox(height: 8),
+                const NitroEmptyPrinter3DIllustration(size: 100),
+                const SizedBox(height: 10),
                 const Text(
-                  'No print jobs to display',
+                  'No print jobs yet',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ],
@@ -181,9 +188,21 @@ class _HostJobsViewState extends State<HostJobsView> {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: statusColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: Theme.of(context).brightness ==
+                                    Brightness.dark
+                                ? 0.08
+                                : 0.85,
+                          ),
+                        ),
                       ),
-                      child: Icon(Icons.description_rounded, color: statusColor),
+                      child: NitroAnimatedIcon(
+                        kind: NitroIconKind.printQueueDocs,
+                        size: 28,
+                        busy: job.canPause,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -252,8 +271,11 @@ class _HostJobsViewState extends State<HostJobsView> {
                       IconButton(
                         tooltip: 'Cancel Job',
                         onPressed: () => widget.onCancelJob(job.id),
-                        icon: const Icon(Icons.cancel_outlined,
-                            color: AppColors.danger),
+                        icon: const NitroAnimatedIcon(
+                          kind: NitroIconKind.clearTrash,
+                          size: 20,
+                          hoverable: true,
+                        ),
                       ),
                   ],
                 ),

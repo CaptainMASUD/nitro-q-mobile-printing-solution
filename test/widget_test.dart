@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_print/main.dart';
+import 'package:universal_print/models/print_record.dart';
 import 'package:universal_print/models/printer_device.dart';
 import 'package:universal_print/screens/print_hosts_screen.dart';
 import 'package:universal_print/services/app_controller.dart';
 import 'package:universal_print/services/app_storage.dart';
 import 'package:universal_print/utils/host_pairing_helper.dart';
 import 'package:universal_print/widgets/feature_card.dart';
+import 'package:universal_print/widgets/nitro_mobile_artwork.dart';
 
 void main() {
   testWidgets('Quick action card responds to taps', (tester) async {
@@ -44,51 +46,53 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Initial tab is Home (0)
-    expect(find.text('Quick Actions'), findsOneWidget);
-    expect(find.text('Recent Printers'), findsOneWidget);
+    expect(find.text('Print anywhere\non your network'), findsOneWidget);
+    expect(find.text('Choose Document'), findsOneWidget);
+    expect(find.text('Quick tools'), findsOneWidget);
+    expect(find.text('Print activity'), findsOneWidget);
 
-    // 2. Tap NavigationDestination 'Printers' (index 1)
-    await tester.tap(find.byType(NavigationDestination).at(1));
+    // 2. Tap floating nav 'Printers' (index 1)
+    await tester.tap(find.byKey(const Key('nav_tab_1')));
     await tester.pumpAndSettle();
 
     // Verify Printers tab is shown
     expect(find.text('Printers & devices'), findsOneWidget);
     expect(find.text('SAVED PRINTERS (0)'), findsOneWidget);
 
-    // 3. Tap NavigationDestination 'History' (index 2)
-    await tester.tap(find.byType(NavigationDestination).at(2));
+    // 3. Tap floating nav 'History' (index 2)
+    await tester.tap(find.byKey(const Key('nav_tab_2')));
     await tester.pumpAndSettle();
 
     // Verify History tab is shown
     expect(find.text('Print history'), findsOneWidget);
 
-    // 4. Tap NavigationDestination 'Settings' (index 3)
-    await tester.tap(find.byType(NavigationDestination).at(3));
+    // 4. Tap floating nav 'Settings' (index 3)
+    await tester.tap(find.byKey(const Key('nav_tab_3')));
     await tester.pumpAndSettle();
 
     // Verify Settings tab is shown
     expect(find.text('Preferences'), findsOneWidget);
 
-    // 5. Tap NavigationDestination 'Home' (index 0)
-    await tester.tap(find.byType(NavigationDestination).at(0));
+    // 5. Tap floating nav 'Home' (index 0)
+    await tester.tap(find.byKey(const Key('nav_tab_0')));
     await tester.pumpAndSettle();
 
     // Verify back on Home
-    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('Quick tools'), findsOneWidget);
 
-    // 6. Tap 'My Printers' Quick Action card on Home -> switches to Printers tab
-    await tester.tap(find.text('My Printers'));
+    // 6. Tap 'PRINT DESTINATION' card -> switches to Printers tab via sheet or direct tap
+    await tester.tap(find.text('Choose printer'));
     await tester.pumpAndSettle();
     expect(find.text('Printers & devices'), findsOneWidget);
 
-    // 7. Go back to Home and tap 'View All' on Recent Printers -> switches to Printers tab
-    await tester.tap(find.byType(NavigationDestination).at(0));
+    // 7. Go back to Home and tap 'View all' on Print activity -> switches to History tab
+    await tester.tap(find.byKey(const Key('nav_tab_0')));
     await tester.pumpAndSettle();
-    expect(find.text('Recent Printers'), findsOneWidget);
+    expect(find.text('Print activity'), findsOneWidget);
 
-    await tester.tap(find.text('View All'));
+    await tester.tap(find.text('View all'));
     await tester.pumpAndSettle();
-    expect(find.text('Printers & devices'), findsOneWidget);
+    expect(find.text('Print history'), findsOneWidget);
   });
 
   testWidgets('Home screen displays all redesigned UI components matching reference mock', (tester) async {
@@ -108,35 +112,34 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Top AppBar & badges
+    // Top AppBar & actions
     expect(find.bySemanticsLabel('NitroQ'), findsOneWidget);
-    expect(find.text('IPP • Wi-Fi • Windows SMB'), findsOneWidget);
     expect(find.byTooltip('Notifications'), findsOneWidget);
     expect(find.byTooltip('Settings'), findsWidgets);
 
-    // Hero Banner
-    expect(find.textContaining('Print anywhere'), findsOneWidget);
-    expect(find.textContaining('Choose Document'), findsOneWidget);
+    // Hero banner & destination selector
+    expect(find.text('Print anywhere\non your network'), findsOneWidget);
+    expect(find.text('Wi-Fi, Windows PC & USB'), findsOneWidget);
+    expect(find.text('Choose Document'), findsOneWidget);
+    expect(find.text('Add a printer'), findsOneWidget);
+    expect(find.text('Choose printer'), findsOneWidget);
 
-    // Quick Actions
-    expect(find.text('Quick Actions'), findsOneWidget);
-    expect(find.text('Get started quickly'), findsOneWidget);
-    expect(find.text('Add Windows\nShared Printer'), findsOneWidget);
-    expect(find.text('My Printers'), findsOneWidget);
-    expect(find.text('Find Printers\nNearby'), findsOneWidget);
+    // Quick tools
+    expect(find.text('Quick tools'), findsOneWidget);
+    expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Photos'), findsOneWidget);
+    expect(find.text('PC folders'), findsOneWidget);
+    expect(find.text('Scan QR'), findsOneWidget);
 
-    // Recent Printers
-    expect(find.text('Recent Printers'), findsOneWidget);
-    expect(find.text('View All'), findsOneWidget);
+    // Print activity
+    expect(find.text('Print activity'), findsOneWidget);
+    expect(find.text('View all'), findsOneWidget);
 
-    // Print Documents banner
-    expect(find.text('Print Documents'), findsOneWidget);
-    expect(find.text('PDF, DOCX, XLSX, PPTX, Images and more'), findsOneWidget);
-
-    // Bottom Navigation Bar items
+    // Floating Bottom Navigation Bar items + Quick Print CTA
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Printers'), findsOneWidget);
     expect(find.text('History'), findsOneWidget);
+    expect(find.byTooltip('Quick Print'), findsOneWidget);
   });
 
   testWidgets('AppController automatically deduplicates saved printers by host and share', (tester) async {
@@ -189,7 +192,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch to Printers tab
-    await tester.tap(find.byType(NavigationDestination).at(1));
+    await tester.tap(find.byKey(const Key('nav_tab_1')));
     await tester.pumpAndSettle();
 
     // Tap 'Add Windows'
@@ -237,7 +240,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch to Printers tab
-    await tester.tap(find.byType(NavigationDestination).at(1));
+    await tester.tap(find.byKey(const Key('nav_tab_1')));
     await tester.pumpAndSettle();
 
     // Verify printer card is visible
@@ -275,7 +278,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch to Printers tab
-    await tester.tap(find.byType(NavigationDestination).at(1));
+    await tester.tap(find.byKey(const Key('nav_tab_1')));
     await tester.pumpAndSettle();
 
     // Tap 'Add IPP'
@@ -309,11 +312,11 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Home keeps exact reference design without Scan QR in AppBar
-    expect(find.text('Scan QR'), findsNothing);
+    // Home includes the Quick tools Scan QR tile; Printers tab also exposes Scan QR header action
+    expect(find.text('Scan QR'), findsOneWidget);
 
     // Printers tab exposes one-tap Scan QR header action
-    await tester.tap(find.byType(NavigationDestination).at(1));
+    await tester.tap(find.byKey(const Key('nav_tab_1')));
     await tester.pumpAndSettle();
     expect(find.text('Scan QR'), findsOneWidget);
 
@@ -345,5 +348,102 @@ void main() {
     await tester.tap(find.text('QR / Link'));
     await tester.pumpAndSettle();
     expect(find.text('Open Camera to Scan QR'), findsOneWidget);
+  });
+
+  testWidgets('Home Print activity renders live job progress, badges, and Change printer sheet', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final storage = AppStorage(inMemory: true);
+    final controller = AppController(storage);
+    await controller.initialize();
+
+    await controller.savePrinter(const PrinterDevice(
+      id: 'p_office',
+      name: 'Office printer',
+      host: '192.168.1.50',
+      port: 631,
+      type: PrinterType.ipp,
+    ));
+    await controller.savePrinter(const PrinterDevice(
+      id: 'p_backup',
+      name: 'Reception HP',
+      host: '192.168.1.51',
+      port: 631,
+      type: PrinterType.ipp,
+    ));
+    await controller.setDefaultPrinter('p_office');
+
+    await controller.addRecord(PrintRecord(
+      id: 'j_active',
+      fileName: 'Project brief.pdf',
+      destination: 'Office printer',
+      date: DateTime.now(),
+      status: 'Printing',
+      pageCount: 4,
+      pagesPrinted: 2,
+      progressPercent: 50,
+      canPause: true,
+    ));
+    await controller.addRecord(PrintRecord(
+      id: 'j_docx',
+      fileName: 'Notes.docx',
+      destination: 'Office printer',
+      date: DateTime.now(),
+      status: 'Completed',
+      confirmedPrinted: true,
+    ));
+    await controller.addRecord(PrintRecord(
+      id: 'j_xlsx',
+      fileName: 'Budget.xlsx',
+      destination: 'Office printer',
+      date: DateTime.now().subtract(const Duration(days: 1)),
+      status: 'Completed',
+      confirmedPrinted: true,
+    ));
+
+    await tester.pumpWidget(MaterialApp(
+      home: PrintShell(controller: controller),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Office printer'), findsOneWidget);
+    expect(find.text('Change printer'), findsOneWidget);
+    expect(find.text('Project brief.pdf'), findsWidgets);
+    expect(find.text('Printing • 2 of 4 pages'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
+    expect(find.text('Notes.docx'), findsOneWidget);
+    expect(find.text('DOCX'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -180));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Budget.xlsx'), findsOneWidget);
+    expect(find.text('XLSX'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
+    expect(find.text('Printed'), findsNWidgets(2));
+    expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, 180));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.text('Change printer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Choose print destination'), findsOneWidget);
+    expect(find.text('Reception HP'), findsOneWidget);
+    expect(find.byType(MobilePrinterClayIcon), findsNWidgets(3));
+    expect(find.byType(MobileHostClayIcon), findsOneWidget);
+    expect(find.byIcon(Icons.desktop_windows_rounded), findsNothing);
+    expect(find.byIcon(Icons.print_outlined), findsNothing);
+    await tester.tap(find.text('Reception HP'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(controller.defaultPrinterId, 'p_backup');
+    expect(find.text('Reception HP'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

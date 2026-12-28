@@ -101,6 +101,92 @@
           }
         });
       };
+
+      // Global Drag & Drop capture for WebView2 Desktop Host:
+      // prevents WebView2 from navigating to dropped files and forwards file bytes to Flutter.
+      let dragDepth = 0;
+
+      function hasFiles(event) {
+        if (!event || !event.dataTransfer || !event.dataTransfer.types) return false;
+        return Array.from(event.dataTransfer.types).indexOf('Files') !== -1;
+      }
+
+      function bytesToBase64(bytes) {
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          const slice = bytes.subarray(i, i + chunk);
+          binary += String.fromCharCode.apply(null, slice);
+        }
+        return btoa(binary);
+      }
+
+      window.addEventListener('dragenter', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth += 1;
+        if (dragDepth === 1 && typeof window.nitroqOnDragState === 'function') {
+          window.nitroqOnDragState(true);
+        }
+      }, true);
+
+      window.addEventListener('dragover', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+      }, true);
+
+      window.addEventListener('dragleave', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0 && typeof window.nitroqOnDragState === 'function') {
+          window.nitroqOnDragState(false);
+        }
+      }, true);
+
+      window.addEventListener('drop', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth = 0;
+        if (typeof window.nitroqOnDragState === 'function') {
+          window.nitroqOnDragState(false);
+        }
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || files.length === 0) return;
+        const file = files[0];
+        const maxBytes = 50 * 1024 * 1024;
+        if (file.size <= 0) {
+          if (typeof window.nitroqOnFileDropError === 'function') {
+            window.nitroqOnFileDropError('Dropped file is empty.');
+          }
+          return;
+        }
+        if (file.size > maxBytes) {
+          if (typeof window.nitroqOnFileDropError === 'function') {
+            window.nitroqOnFileDropError('Dropped file is larger than 50 MB.');
+          }
+          return;
+        }
+        file.arrayBuffer().then(function (buf) {
+          const base64 = bytesToBase64(new Uint8Array(buf));
+          if (typeof window.nitroqOnFileDropped === 'function') {
+            window.nitroqOnFileDropped(JSON.stringify({
+              fileName: file.name || 'Document',
+              sizeBytes: file.size || buf.byteLength,
+              base64: base64
+            }));
+          }
+        }).catch(function () {
+          if (typeof window.nitroqOnFileDropError === 'function') {
+            window.nitroqOnFileDropError('Could not read the dropped file.');
+          }
+        });
+      }, true);
     })();
   </script>
 </head>

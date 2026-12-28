@@ -622,6 +622,9 @@ class AppController extends ChangeNotifier {
             statusResult.fileAccessExpiresAtUtc == null,
         sessionTimeoutMinutes: statusResult?.sessionTimeoutMinutes ??
             hosts[pos].sessionTimeoutMinutes,
+        officeConversionAvailable: statusResult != null && status == HostHealthStatus.online
+            ? statusResult.officeConversionAvailable
+            : hosts[pos].officeConversionAvailable,
         deviceId: statusResult?.deviceId ?? hosts[pos].deviceId,
       );
       if (!hosts[pos].hasFileAccess) {
@@ -862,6 +865,9 @@ class AppController extends ChangeNotifier {
                     clearFileAccessExpiresAt:
                         res.isOnline && res.fileAccessExpiresAtUtc == null,
                     sessionTimeoutMinutes: res.sessionTimeoutMinutes,
+                    officeConversionAvailable: res.isOnline
+                        ? res.officeConversionAvailable
+                        : hosts[idx].officeConversionAvailable,
                     deviceId: res.deviceId ?? hosts[idx].deviceId,
                   );
                   if (!hosts[idx].hasFileAccess) {

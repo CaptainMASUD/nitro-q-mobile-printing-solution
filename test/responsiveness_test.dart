@@ -59,16 +59,16 @@ void main() {
 
         // Core top elements always visible
         expect(find.bySemanticsLabel('NitroQ'), findsOneWidget);
-        expect(find.textContaining('Print anywhere'), findsOneWidget);
-        expect(find.textContaining('Choose Document'), findsOneWidget);
-        expect(find.text('Quick Actions'), findsOneWidget);
+        expect(find.text('Print anywhere\non your network'), findsOneWidget);
+        expect(find.text('Choose Document'), findsOneWidget);
+        expect(find.text('HP LaserJet Pro M12a'), findsOneWidget);
+        expect(find.text('Quick tools'), findsOneWidget);
 
         // Scroll down to ensure lower elements layout cleanly without overflow
-        await tester.drag(find.byType(ListView), const Offset(0, -300));
+        await tester.drag(find.byType(ListView), const Offset(0, -250));
         await tester.pumpAndSettle();
 
-        expect(find.text('Recent Printers'), findsOneWidget);
-        expect(find.text('HP LaserJet Pro M12a'), findsOneWidget);
+        expect(find.text('Print activity'), findsOneWidget);
 
         // Verify zero uncaught layout exceptions
         expect(tester.takeException(), isNull);
@@ -109,7 +109,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('Choose Document'), findsOneWidget);
+      expect(find.text('Print anywhere\non your network'), findsOneWidget);
+      expect(find.text('Quick tools'), findsOneWidget);
     });
 
     testWidgets('Renders Printers tab with Scan QR button without overflow on 320x568 and 1.35x scale', (tester) async {
@@ -135,7 +136,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(NavigationDestination).at(1));
+      await tester.tap(find.byKey(const Key('nav_tab_1')));
       await tester.pumpAndSettle();
 
       expect(find.text('Scan QR'), findsOneWidget);
@@ -263,7 +264,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(NavigationDestination).at(1));
+      await tester.tap(find.byKey(const Key('nav_tab_1')));
       await tester.pumpAndSettle();
 
       expect(find.text('Your PC and Wi-Fi printers'), findsOneWidget);

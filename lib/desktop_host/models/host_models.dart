@@ -9,6 +9,7 @@ class HostSnapshot {
     required this.pairing,
     required this.security,
     required this.printers,
+    this.peerHosts = const [],
     required this.sharedFolders,
     required this.jobs,
     required this.settings,
@@ -23,6 +24,7 @@ class HostSnapshot {
   final HostPairingState pairing;
   final HostSecurityState security;
   final List<HostPrinterItem> printers;
+  final List<HostPeerConnection> peerHosts;
   final List<HostSharedFolder> sharedFolders;
   final List<HostJobItem> jobs;
   final HostSettingsData settings;
@@ -33,6 +35,7 @@ class HostSnapshot {
   factory HostSnapshot.fromJson(Map<String, dynamic> json) {
     final adaptersJson = (json['adapters'] as List?) ?? const [];
     final printersJson = (json['printers'] as List?) ?? const [];
+    final peerHostsJson = (json['peerHosts'] as List?) ?? const [];
     final sharesJson = (json['sharedFolders'] as List?) ?? const [];
     final jobsJson = (json['jobs'] as List?) ?? const [];
 
@@ -59,6 +62,10 @@ class HostSnapshot {
       printers: printersJson
           .whereType<Map>()
           .map((m) => HostPrinterItem.fromJson(m.cast<String, dynamic>()))
+          .toList(),
+      peerHosts: peerHostsJson
+          .whereType<Map>()
+          .map((m) => HostPeerConnection.fromJson(m.cast<String, dynamic>()))
           .toList(),
       sharedFolders: sharesJson
           .whereType<Map>()
@@ -230,6 +237,11 @@ class HostPrinterItem {
     required this.isNoToner,
     this.inkTonerStatus,
     required this.faultReasons,
+    this.isRemoteHostPrinter = false,
+    this.remoteHostId,
+    this.remoteHostName,
+    this.remoteHostIp,
+    this.remotePrinterName,
   });
 
   final String name;
@@ -252,6 +264,11 @@ class HostPrinterItem {
   final bool isNoToner;
   final String? inkTonerStatus;
   final List<String> faultReasons;
+  final bool isRemoteHostPrinter;
+  final String? remoteHostId;
+  final String? remoteHostName;
+  final String? remoteHostIp;
+  final String? remotePrinterName;
 
   bool get hasWarning =>
       !isOnline ||
@@ -288,6 +305,11 @@ class HostPrinterItem {
       faultReasons: ((json['faultReasons'] as List?) ?? const [])
           .map((e) => e.toString())
           .toList(),
+      isRemoteHostPrinter: json['isRemoteHostPrinter'] == true,
+      remoteHostId: json['remoteHostId']?.toString(),
+      remoteHostName: json['remoteHostName']?.toString(),
+      remoteHostIp: json['remoteHostIp']?.toString(),
+      remotePrinterName: json['remotePrinterName']?.toString(),
     );
   }
 }
@@ -300,6 +322,10 @@ class HostSharedFolder {
     required this.isSpecial,
     required this.type,
     required this.exists,
+    this.accessSummary = '',
+    this.exposesEveryone = false,
+    this.isSensitiveBlocked = false,
+    this.securityNote,
   });
 
   final String name;
@@ -308,6 +334,10 @@ class HostSharedFolder {
   final bool isSpecial;
   final String type;
   final bool exists;
+  final String accessSummary;
+  final bool exposesEveryone;
+  final bool isSensitiveBlocked;
+  final String? securityNote;
 
   factory HostSharedFolder.fromJson(Map<String, dynamic> json) {
     return HostSharedFolder(
@@ -317,6 +347,10 @@ class HostSharedFolder {
       isSpecial: json['isSpecial'] == true,
       type: json['type']?.toString() ?? 'Shared Folder',
       exists: json['exists'] != false,
+      accessSummary: json['accessSummary']?.toString() ?? '',
+      exposesEveryone: json['exposesEveryone'] == true,
+      isSensitiveBlocked: json['isSensitiveBlocked'] == true,
+      securityNote: json['securityNote']?.toString(),
     );
   }
 }
@@ -763,6 +797,121 @@ class HostFolderItem {
           ? DateTime.tryParse(json['lastModifiedUtc'].toString())
           : null,
       extension: json['extension']?.toString() ?? '',
+    );
+  }
+}
+
+class HostDiscoveredPrinter {
+  HostDiscoveredPrinter({
+    required this.name,
+    required this.kind,
+    required this.host,
+    required this.port,
+    required this.uncPath,
+    required this.detail,
+    required this.suggestedDriver,
+  });
+
+  final String name;
+  final String kind; // ipp, raw, smb, usb
+  final String host;
+  final int port;
+  final String uncPath;
+  final String detail;
+  final String suggestedDriver;
+
+  factory HostDiscoveredPrinter.fromJson(Map<String, dynamic> json) {
+    return HostDiscoveredPrinter(
+      name: json['name']?.toString() ?? 'Network Printer',
+      kind: json['kind']?.toString() ?? 'ipp',
+      host: json['host']?.toString() ?? '',
+      port: (json['port'] as num?)?.toInt() ?? 0,
+      uncPath: json['uncPath']?.toString() ?? '',
+      detail: json['detail']?.toString() ?? '',
+      suggestedDriver:
+          json['suggestedDriver']?.toString() ?? 'Microsoft IPP Class Driver',
+    );
+  }
+}
+
+class HostDiscoveredPeerPc {
+  HostDiscoveredPeerPc({
+    required this.machineName,
+    required this.osVersion,
+    required this.primaryIp,
+    required this.ipAddresses,
+    required this.port,
+    required this.certificateSha256,
+    required this.alreadyConnected,
+  });
+
+  final String machineName;
+  final String osVersion;
+  final String primaryIp;
+  final List<String> ipAddresses;
+  final int port;
+  final String certificateSha256;
+  final bool alreadyConnected;
+
+  factory HostDiscoveredPeerPc.fromJson(Map<String, dynamic> json) {
+    return HostDiscoveredPeerPc(
+      machineName: json['machineName']?.toString() ?? 'Windows PC',
+      osVersion: json['osVersion']?.toString() ?? 'Windows',
+      primaryIp: json['primaryIp']?.toString() ?? '',
+      ipAddresses: ((json['ipAddresses'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      port: (json['port'] as num?)?.toInt() ?? 9123,
+      certificateSha256: json['certificateSha256']?.toString() ?? '',
+      alreadyConnected: json['alreadyConnected'] == true,
+    );
+  }
+}
+
+class HostPeerConnection {
+  HostPeerConnection({
+    required this.hostId,
+    required this.machineName,
+    required this.hostIp,
+    required this.allIps,
+    required this.port,
+    required this.certificateSha256,
+    required this.isOnline,
+    required this.printerCount,
+    this.connectedAtUtc,
+    this.lastSyncedAtUtc,
+    this.lastError,
+  });
+
+  final String hostId;
+  final String machineName;
+  final String hostIp;
+  final List<String> allIps;
+  final int port;
+  final String certificateSha256;
+  final bool isOnline;
+  final int printerCount;
+  final DateTime? connectedAtUtc;
+  final DateTime? lastSyncedAtUtc;
+  final String? lastError;
+
+  factory HostPeerConnection.fromJson(Map<String, dynamic> json) {
+    return HostPeerConnection(
+      hostId: json['hostId']?.toString() ?? '',
+      machineName: json['machineName']?.toString() ?? 'Server PC',
+      hostIp: json['hostIp']?.toString() ?? '',
+      allIps: ((json['allIps'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      port: (json['port'] as num?)?.toInt() ?? 9123,
+      certificateSha256: json['certificateSha256']?.toString() ?? '',
+      isOnline: json['isOnline'] != false,
+      printerCount: (json['printerCount'] as num?)?.toInt() ?? 0,
+      connectedAtUtc:
+          DateTime.tryParse(json['connectedAtUtc']?.toString() ?? ''),
+      lastSyncedAtUtc:
+          DateTime.tryParse(json['lastSyncedAtUtc']?.toString() ?? ''),
+      lastError: json['lastError']?.toString(),
     );
   }
 }

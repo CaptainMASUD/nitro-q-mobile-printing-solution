@@ -419,6 +419,7 @@ class ConnectorStatusResult {
     this.fileAccessExpiresAtUtc,
     this.fileSessionActive = false,
     this.sessionTimeoutMinutes = 15,
+    this.officeConversionAvailable = false,
   });
 
   final bool isOnline;
@@ -439,6 +440,7 @@ class ConnectorStatusResult {
   final DateTime? fileAccessExpiresAtUtc;
   final bool fileSessionActive;
   final int sessionTimeoutMinutes;
+  final bool officeConversionAvailable;
 }
 
 class WindowsConnectorService {
@@ -931,6 +933,7 @@ class WindowsConnectorService {
         fileSessionActive: data['fileSessionActive'] == true,
         sessionTimeoutMinutes:
             (data['sessionTimeoutMinutes'] as num?)?.toInt() ?? 15,
+        officeConversionAvailable: data['officeConversionAvailable'] == true,
       );
     } on HandshakeException catch (e) {
       return ConnectorStatusResult(
@@ -962,6 +965,78 @@ class WindowsConnectorService {
       );
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// Sends an Office document (`.doc`, `.docx`, `.rtf`, `.xls`, `.xlsx`, `.xlsm`)
+  /// to a paired Windows Agent's `/convert` endpoint to obtain an exact
+  /// native-layout PDF via headless LibreOffice when installed on that PC.
+  ///
+  /// Returns `null` cleanly if conversion is unavailable (HTTP 501 / offline /
+  /// network failure) so callers can seamlessly fall back to offline rendering.
+  Future<Uint8List?> convertDocumentToPdf(
+    String host,
+    int port, {
+    required Uint8List documentBytes,
+    required String fileName,
+    String? authToken,
+    String? deviceId,
+    bool? secure,
+    String certificateSha256 = '',
+    Duration timeout = const Duration(seconds: 28),
+  }) async {
+    if (documentBytes.isEmpty) return null;
+    final isSecure = secure ??
+        (certificateSha256.isNotEmpty ||
+            (host != '127.0.0.1' && host != 'localhost'));
+    HttpClient? client;
+    try {
+      await _networkStatus.ensureSuitableForLocalConnector();
+      client = _createClient(
+        connectionTimeout: const Duration(seconds: 8),
+        secure: isSecure,
+        certificateSha256: certificateSha256,
+      );
+      final uri = Uri(
+        scheme: isSecure ? 'https' : 'http',
+        host: host,
+        port: port,
+        path: '/convert',
+        queryParameters: {'filename': fileName},
+      );
+      final req = await client.postUrl(uri).timeout(const Duration(seconds: 8));
+      req.headers.set('Content-Type', 'application/octet-stream');
+      req.headers.set('Accept', 'application/pdf');
+      if (authToken != null && authToken.isNotEmpty) {
+        req.headers.set('X-Print-Auth-Token', authToken);
+        req.headers.set('Authorization', 'Bearer $authToken');
+      }
+      if (deviceId != null && deviceId.isNotEmpty) {
+        req.headers.set('X-Device-Id', deviceId);
+      }
+      req.contentLength = documentBytes.length;
+      req.add(documentBytes);
+
+      final resp = await req.close().timeout(timeout);
+      if (resp.statusCode != 200) {
+        await resp.drain<void>().catchError((_) {});
+        return null;
+      }
+
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in resp.timeout(timeout)) {
+        builder.add(chunk);
+      }
+      final pdfBytes = builder.takeBytes();
+      if (pdfBytes.length < 5 ||
+          ascii.decode(pdfBytes.sublist(0, 5), allowInvalid: true) != '%PDF-') {
+        return null;
+      }
+      return pdfBytes;
+    } catch (_) {
+      return null;
+    } finally {
+      client?.close(force: true);
     }
   }
 

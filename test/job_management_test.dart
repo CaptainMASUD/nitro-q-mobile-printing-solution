@@ -523,19 +523,87 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Tapping IPP while scheduled shows clear message instead of faking
-    await tester.ensureVisible(find.text('Office IPP Printer'));
+    // Switch dropdown to IPP while scheduled and tap Schedule Print -> shows clear error instead of faking
+    await tester.tap(find.text('HP LaserJet Pro M12a'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Office IPP Printer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schedule Print'));
     await tester.pumpAndSettle();
     expect(find.text('Scheduled printing is supported on Windows Agent printers only.'), findsOneWidget);
     expect(submittedOpts, isNull);
 
-    // Tapping Windows Host submits with Urgent priority + scheduledAt preserved
-    await tester.ensureVisible(find.text('HP LaserJet Pro M12a'));
+    // Switch dropdown back to Windows Host and tap Schedule Print -> submits with Urgent priority + scheduledAt
+    await tester.tap(find.text('Office IPP Printer'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('HP LaserJet Pro M12a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schedule Print'));
     await tester.pumpAndSettle();
     expect(submittedOpts, isNotNull);
     expect(submittedOpts!.priority, PrintJobPriority.urgent);
     expect(submittedOpts!.scheduledAt, isNotNull);
   });
+
+  test('JobQueueManager.submitJob preserves landscape option in history when wireOptions clears duplicate orientation', () async {
+    final controller = AppController(AppStorage(inMemory: true));
+    await controller.initialize();
+    await controller.savePrinter(ippPrinter);
+
+    final mockIpp = _RecordingIppService();
+    final manager = JobQueueManager(
+      controller: controller,
+      smb: SmbService(connectorService: _MockConnectorService()),
+      ipp: mockIpp,
+    );
+
+    const userOpts = PrintJobOptions(
+      copies: 2,
+      landscape: true,
+      paperSize: PrintPaperSize.a4,
+    );
+    final wireOpts = userOpts.copyWith(landscape: false);
+
+    final rec = await manager.submitJob(
+      device: ippPrinter,
+      pdfBytes: samplePdf,
+      fileName: 'Wide_Chart.pdf',
+      options: userOpts,
+      wireOptions: wireOpts,
+      pageCount: 1,
+    );
+
+    expect(mockIpp.lastPrintOptions?.landscape, isFalse);
+    expect(rec.options.landscape, isTrue);
+    expect(controller.history.first.options.landscape, isTrue);
+    manager.dispose();
+  });
+}
+
+class _RecordingIppService extends IppService {
+  PrintJobOptions? lastPrintOptions;
+
+  @override
+  Future<PrinterCapability> probe(PrinterDevice printer) async =>
+      const PrinterCapability(
+        displayName: 'Office IPP Printer',
+        acceptsPdf: true,
+        supportedFormats: ['application/pdf'],
+        state: 'idle',
+      );
+
+  @override
+  Future<IppReply> printPdf(
+    PrinterDevice printer,
+    Uint8List pdfBytes,
+    String jobName, {
+    PrintJobOptions options = const PrintJobOptions(),
+  }) async {
+    lastPrintOptions = options;
+    return const IppReply(
+      status: 0,
+      requestId: 1,
+      attributes: {'job-id': ['77']},
+    );
+  }
 }

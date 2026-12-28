@@ -2,6 +2,14 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
+bool _isDesktopNeu(BuildContext context) {
+  final surface = Theme.of(context).colorScheme.surface;
+  return Theme.of(context).brightness == Brightness.light
+      ? (surface == const Color(0xFFEEF0FA) ||
+          surface == const Color(0xFFEEF0FC))
+      : surface == const Color(0xFF1B2138);
+}
+
 /// Performance-conscious frosted glassmorphism container wrapped in a
 /// [RepaintBoundary] so child interactions do not re-blur the backdrop.
 class AppGlassSurface extends StatelessWidget {
@@ -25,6 +33,49 @@ class AppGlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (_isDesktopNeu(context)) {
+      return RepaintBoundary(
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: borderRadius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark
+                  ? const [Color(0xFF212842), Color(0xFF1B2138)]
+                  : const [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
+            ),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.white.withValues(alpha: 0.80),
+              width: 0.9,
+            ),
+            boxShadow: showShadow
+                ? [
+                    BoxShadow(
+                      color: isDark
+                          ? Colors.black.withValues(alpha: 0.42)
+                          : const Color(0xFF5D679A).withValues(alpha: 0.22),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ]
+                : null,
+          ),
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: Material(
+              type: MaterialType.transparency,
+              child: padding != null
+                  ? Padding(padding: padding!, child: child)
+                  : child,
+            ),
+          ),
+        ),
+      );
+    }
+
     final gradientColors = isDark
         ? [
             const Color(0xFF1A2236).withValues(alpha: 0.88),
@@ -105,6 +156,24 @@ class AppGlassTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (_isDesktopNeu(context)) {
+      final radius = borderRadius < 18 ? 18.0 : borderRadius;
+      return Container(
+        width: double.infinity,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: tintColor ??
+              (isDark ? const Color(0xFF161B2E) : const Color(0xFFE5E8F7)),
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: borderColor ??
+                Colors.white.withValues(alpha: isDark ? 0.08 : 0.86),
+            width: 1.05,
+          ),
+        ),
+        child: child,
+      );
+    }
     return Container(
       width: double.infinity,
       padding: padding,
@@ -133,6 +202,7 @@ class AppGlassDialog extends StatelessWidget {
     this.title,
     this.subtitle,
     this.icon,
+    this.iconWidget,
     this.accentColor = AppColors.brand,
     this.headerTrailing,
     required this.content,
@@ -144,6 +214,7 @@ class AppGlassDialog extends StatelessWidget {
   final String? title;
   final String? subtitle;
   final IconData? icon;
+  final Widget? iconWidget;
   final Color accentColor;
   final Widget? headerTrailing;
   final Widget content;
@@ -155,6 +226,7 @@ class AppGlassDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final neu = _isDesktopNeu(context);
     final mq = MediaQuery.of(context);
     final maxH = (mq.size.height - mq.viewInsets.bottom - 48)
         .clamp(180.0, mq.size.height);
@@ -167,29 +239,33 @@ class AppGlassDialog extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxH),
         child: AppGlassSurface(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(neu ? 28 : 26),
           padding: padding,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (title != null || icon != null) ...[
+              if (title != null || icon != null || iconWidget != null) ...[
                 Row(
                   children: [
-                    if (icon != null) ...[
+                    if (iconWidget != null || icon != null) ...[
                       Container(
-                        width: 40,
-                        height: 40,
+                        width: 44,
+                        height: 44,
                         decoration: BoxDecoration(
-                          color: accentColor.withValues(
-                            alpha: isDark ? 0.22 : 0.12,
-                          ),
-                          borderRadius: BorderRadius.circular(13),
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : const Color(0xFFE7EEFC).withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(15),
                           border: Border.all(
-                            color: accentColor.withValues(alpha: 0.22),
+                            color: AppColors.cardBorder(isDark),
+                            width: 0.85,
                           ),
                         ),
-                        child: Icon(icon, color: accentColor, size: 20),
+                        child: Center(
+                          child: iconWidget ??
+                              Icon(icon, color: accentColor, size: 20),
+                        ),
                       ),
                       const SizedBox(width: 12),
                     ],
@@ -252,6 +328,7 @@ class AppConfirmDialog extends StatelessWidget {
     required this.confirmLabel,
     this.cancelLabel = 'Cancel',
     this.icon,
+    this.iconWidget,
     this.accentColor,
     this.isDestructive = false,
     this.extraContent,
@@ -262,6 +339,7 @@ class AppConfirmDialog extends StatelessWidget {
   final String confirmLabel;
   final String cancelLabel;
   final IconData? icon;
+  final Widget? iconWidget;
   final Color? accentColor;
   final bool isDestructive;
   final Widget? extraContent;
@@ -278,6 +356,7 @@ class AppConfirmDialog extends StatelessWidget {
           (isDestructive
               ? Icons.delete_outline_rounded
               : Icons.help_outline_rounded),
+      iconWidget: iconWidget,
       accentColor: resolvedAccent,
       maxWidth: 380,
       content: SingleChildScrollView(
@@ -300,55 +379,115 @@ class AppConfirmDialog extends StatelessWidget {
           ],
         ),
       ),
-      actions: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: OutlinedButton(
-              onPressed: () => Navigator.pop(context, false),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(13),
+      actions: Builder(
+        builder: (ctx) {
+          final neu = _isDesktopNeu(ctx);
+          final useGradient = neu && !isDestructive;
+          return Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: neu
+                        ? const StadiumBorder()
+                        : RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      cancelLabel,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 ),
               ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  cancelLabel,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 3,
+                child: useGradient
+                    ? Container(
+                        height: 44,
+                        decoration: ShapeDecoration(
+                          shape: const StadiumBorder(),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFFBD83FF), Color(0xFF6625F6)],
+                          ),
+                          shadows: [
+                            BoxShadow(
+                              color: const Color(0xFF783BFF)
+                                  .withValues(alpha: 0.22),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          shape: const StadiumBorder(),
+                          child: InkWell(
+                            customBorder: const StadiumBorder(),
+                            onTap: () => Navigator.pop(ctx, true),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    confirmLabel,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    : FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: isDestructive
+                              ? (neu
+                                  ? const Color(0xFFFF6068)
+                                  : AppColors.danger)
+                              : resolvedAccent,
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          shape: neu
+                              ? const StadiumBorder()
+                              : RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            confirmLabel,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
               ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 3,
-            child: FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: isDestructive ? AppColors.danger : resolvedAccent,
-                minimumSize: const Size(0, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(13),
-                ),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  confirmLabel,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

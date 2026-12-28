@@ -4,8 +4,11 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_glass_popup.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
+import '../../widgets/shadcn_controls.dart';
 import '../models/host_models.dart';
+import '../theme/nitro_neumorphic.dart';
 import '../widgets/host_ui_widgets.dart';
+import '../widgets/nitro_3d_icons.dart';
 
 class HostSecurityView extends StatefulWidget {
   const HostSecurityView({
@@ -26,7 +29,9 @@ class HostSecurityView extends StatefulWidget {
     required this.onCopyText,
     this.onRefresh,
     this.onListFolderEntries,
+    this.onPrintFile,
     this.onOpenExplorer,
+    this.onRemoveWindowsShare,
   });
 
   final HostSnapshot snapshot;
@@ -61,7 +66,13 @@ class HostSecurityView extends StatefulWidget {
   final VoidCallback? onRefresh;
   final Future<List<HostFolderItem>> Function(String rootPath, String subPath)?
       onListFolderEntries;
+  final Future<void> Function({
+    required String fullPath,
+    required String fileName,
+    required int sizeBytes,
+  })? onPrintFile;
   final ValueChanged<String>? onOpenExplorer;
+  final Future<void> Function(String shareName)? onRemoveWindowsShare;
 
   @override
   State<HostSecurityView> createState() => _HostSecurityViewState();
@@ -76,6 +87,7 @@ class _HostSecurityViewState extends State<HostSecurityView> {
   int? _selectedDurationHours;
   String _auditFilter = 'All';
   bool _generatingQr = false;
+  bool _showSystemWindowsShares = false;
 
   @override
   void dispose() {
@@ -214,10 +226,16 @@ class _HostSecurityViewState extends State<HostSecurityView> {
 
   Future<void> _openAddFolderDialog({
     HostAuthorizedFolderRule? existing,
+    String? prefillName,
+    String? prefillPath,
   }) async {
     final sec = widget.snapshot.security;
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final pathCtrl = TextEditingController(text: existing?.path ?? '');
+    final nameCtrl = TextEditingController(
+      text: existing?.name ?? prefillName ?? '',
+    );
+    final pathCtrl = TextEditingController(
+      text: existing?.path ?? prefillPath ?? '',
+    );
     var accessMode = existing?.accessMode ?? 'ReadOnly';
     final selectedDeviceIds = <String>{...?existing?.allowedDeviceIds};
     String? errorMsg;
@@ -646,21 +664,20 @@ class _HostSecurityViewState extends State<HostSecurityView> {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
                       color: (sec.fileSharingEnabled
                               ? AppColors.success
                               : AppColors.warning)
                           .withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Icon(
-                      sec.fileSharingEnabled
-                          ? Icons.folder_shared_rounded
-                          : Icons.shield_rounded,
-                      color: sec.fileSharingEnabled
-                          ? AppColors.success
-                          : AppColors.warning,
+                    child: NitroAnimatedIcon(
+                      kind: sec.fileSharingEnabled
+                          ? NitroIconKind.sharedFolderUser
+                          : NitroIconKind.security,
+                      size: 28,
+                      online: sec.fileSharingEnabled,
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -692,103 +709,107 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              const Divider(height: 1),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 20,
-                runSpacing: 14,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'HOW MANY PHONES CAN ACCESS FOLDERS (ADMIN APPROVAL REQUIRED)',
-                        style: TextStyle(
-                          fontSize: 11,
+              if (sec.fileSharingEnabled) ...[
+                const SizedBox(height: 16),
+                const Divider(height: 1),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 20,
+                  runSpacing: 14,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'HOW MANY PHONES CAN ACCESS FOLDERS (ADMIN APPROVAL REQUIRED)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final preset in [1, 3, 5, 10])
+                              ChoiceChip(
+                                label: Text(
+                                    '$preset ${preset == 1 ? "Device" : "Devices"}'),
+                                selected: limit.maxFileDevices == preset,
+                                onSelected: (_) =>
+                                    widget.onSetDeviceLimit(preset),
+                              ),
+                            ChoiceChip(
+                              label: Text(
+                                limit.maxFileDevices != null &&
+                                        ![1, 3, 5, 10]
+                                            .contains(limit.maxFileDevices)
+                                    ? 'Custom (${limit.maxFileDevices})'
+                                    : 'Custom',
+                              ),
+                              selected: limit.maxFileDevices != null &&
+                                  ![1, 3, 5, 10]
+                                      .contains(limit.maxFileDevices),
+                              onSelected: (_) => _openCustomLimitDialog(),
+                            ),
+                            ChoiceChip(
+                              label: const Text('Unlimited'),
+                              selected: limit.isUnlimited,
+                              onSelected: (_) => widget.onSetDeviceLimit(null),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.brand.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: AppColors.brand.withValues(alpha: 0.2)),
+                      ),
+                      child: Text(
+                        limit.isUnlimited
+                            ? '${limit.authorizedCount} phone(s) allowed  •  Unlimited'
+                            : '${limit.authorizedCount} of ${limit.maxFileDevices} phones allowed  •  ${limit.availableSlots ?? 0} spots free',
+                        style: const TextStyle(
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          color: colors.onSurfaceVariant,
+                          color: AppColors.brand,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final preset in [1, 3, 5, 10])
-                            ChoiceChip(
-                              label: Text('$preset ${preset == 1 ? "Device" : "Devices"}'),
-                              selected: limit.maxFileDevices == preset,
-                              onSelected: (_) =>
-                                  widget.onSetDeviceLimit(preset),
-                            ),
-                          ChoiceChip(
-                            label: Text(
-                              limit.maxFileDevices != null &&
-                                      ![1, 3, 5, 10]
-                                          .contains(limit.maxFileDevices)
-                                  ? 'Custom (${limit.maxFileDevices})'
-                                  : 'Custom',
-                            ),
-                            selected: limit.maxFileDevices != null &&
-                                ![1, 3, 5, 10].contains(limit.maxFileDevices),
-                            onSelected: (_) => _openCustomLimitDialog(),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Unlimited'),
-                            selected: limit.isUnlimited,
-                            onSelected: (_) => widget.onSetDeviceLimit(null),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                          color: AppColors.brand.withValues(alpha: 0.2)),
                     ),
-                    child: Text(
-                      limit.isUnlimited
-                          ? '${limit.authorizedCount} phone(s) allowed  •  Unlimited'
-                          : '${limit.authorizedCount} of ${limit.maxFileDevices} phones allowed  •  ${limit.availableSlots ?? 0} spots free',
-                      style: const TextStyle(
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Auto-lock phone folders after:',
+                      style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.brand,
+                        fontWeight: FontWeight.w700,
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Auto-lock phone folders after:',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  for (final mins in [5, 15, 30, 60])
-                    ChoiceChip(
-                      label: Text('$mins min'),
-                      selected: sec.defaultFileSessionMinutes == mins,
-                      onSelected: (_) => widget.onSetSessionTimeout(mins),
-                    ),
-                ],
-              ),
+                    for (final mins in [5, 15, 30, 60])
+                      ChoiceChip(
+                        label: Text('$mins min'),
+                        selected: sec.defaultFileSessionMinutes == mins,
+                        onSelected: (_) => widget.onSetSessionTimeout(mins),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -813,8 +834,10 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: const [
-                          Icon(Icons.print_rounded,
-                              color: AppColors.brand, size: 20),
+                          NitroAnimatedIcon(
+                            kind: NitroIconKind.printers,
+                            size: 24,
+                          ),
                           SizedBox(width: 8),
                           Text(
                             '1. Connect for Printing',
@@ -870,15 +893,18 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                             ),
                           ),
                           const SizedBox(height: 10),
-                          OutlinedButton.icon(
+                          NitroNeuPillButton(
                             onPressed: widget.snapshot.pairing.pairingPayload
                                     .isEmpty
                                 ? null
                                 : () => widget.onCopyText(
                                       widget.snapshot.pairing.pairingPayload,
                                     ),
-                            icon: const Icon(Icons.link_rounded, size: 16),
-                            label: const Text('Copy Printer Link'),
+                            leading: const NitroAnimatedIcon(
+                              kind: NitroIconKind.copy,
+                              size: 16,
+                            ),
+                            label: 'Copy Printer Link',
                           ),
                         ],
                       ),
@@ -902,8 +928,10 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: const [
-                          Icon(Icons.verified_user_rounded,
-                              color: AppColors.indigoAccent, size: 20),
+                          NitroAnimatedIcon(
+                            kind: NitroIconKind.security,
+                            size: 24,
+                          ),
                           SizedBox(width: 8),
                           Text(
                             '2. Grant Folder Access',
@@ -949,73 +977,84 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                             children: [
                               ConstrainedBox(
                                 constraints:
-                                    const BoxConstraints(maxWidth: 220),
-                                child: DropdownButton<String>(
-                                  isExpanded: true,
+                                    const BoxConstraints(maxWidth: 240),
+                                child: ShadSelect<String?>(
                                   value: selectedTarget,
-                                  hint: const Text(
-                                    'Select paired device',
-                                    overflow: TextOverflow.ellipsis,
+                                  isExpanded: true,
+                                  compact: true,
+                                  enabled: bindableDevices.isNotEmpty,
+                                  hint: 'Select paired device',
+                                  prefixWidget: const NitroAnimatedIcon(
+                                    kind: NitroIconKind.pairedDevices,
+                                    size: 18,
                                   ),
+                                  prefixIcon: Icons.smartphone_rounded,
                                   onChanged: bindableDevices.isEmpty
                                       ? null
                                       : (v) => setState(
                                           () => _selectedTargetDeviceId = v),
                                   items: bindableDevices
                                       .map(
-                                        (d) => DropdownMenuItem<String>(
+                                        (d) => ShadSelectItem<String?>(
                                           value: d.deviceId,
-                                          child: Text(
-                                            'Phone: ${d.deviceName}',
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
+                                          label: 'Phone: ${d.deviceName}',
                                         ),
                                       )
                                       .toList(),
                                 ),
                               ),
-                              DropdownButton<String>(
+                              ShadSelect<String>(
                                 value: _selectedQrPerm,
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setState(() => _selectedQrPerm = v);
-                                  }
-                                },
+                                compact: true,
+                                prefixIcon: Icons.lock_open_rounded,
+                                onChanged: (v) =>
+                                    setState(() => _selectedQrPerm = v),
                                 items: const [
-                                  DropdownMenuItem(
+                                  ShadSelectItem(
                                     value: 'FilesRead',
-                                    child: Text('View & Print Files'),
+                                    label: 'View & Print Files',
                                   ),
-                                  DropdownMenuItem(
+                                  ShadSelectItem(
                                     value: 'FilesReadWrite',
-                                    child: Text('View, Print & Upload'),
+                                    label: 'View, Print & Upload',
                                   ),
                                 ],
                               ),
-                              DropdownButton<int?>(
+                              ShadSelect<int?>(
                                 value: _selectedDurationHours,
+                                compact: true,
+                                prefixIcon: Icons.schedule_rounded,
                                 onChanged: (v) =>
                                     setState(() => _selectedDurationHours = v),
                                 items: const [
-                                  DropdownMenuItem<int?>(
+                                  ShadSelectItem<int?>(
                                     value: null,
-                                    child: Text('No Expiry'),
+                                    label: 'No Expiry',
                                   ),
-                                  DropdownMenuItem<int?>(
+                                  ShadSelectItem<int?>(
                                     value: 24,
-                                    child: Text('24 Hours'),
+                                    label: '24 Hours',
                                   ),
-                                  DropdownMenuItem<int?>(
+                                  ShadSelectItem<int?>(
                                     value: 168,
-                                    child: Text('7 Days'),
+                                    label: '7 Days',
                                   ),
                                 ],
                               ),
                               FilledButton.icon(
                                 onPressed:
                                     canGenerate ? _handleGenerateSecureQr : null,
-                                icon: const Icon(Icons.qr_code_2_rounded,
-                                    size: 17),
+                                icon: Container(
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const NitroAnimatedIcon(
+                                    kind: NitroIconKind.connectPhone,
+                                    size: 15,
+                                  ),
+                                ),
                                 label: Text(
                                   _activeQr == null
                                       ? 'Create Folder QR'
@@ -1111,6 +1150,8 @@ class _HostSecurityViewState extends State<HostSecurityView> {
               ),
             );
 
+            if (!sec.fileSharingEnabled) return standardQrCard;
+
             if (sideBySide) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1146,8 +1187,10 @@ class _HostSecurityViewState extends State<HostSecurityView> {
             padding: const EdgeInsets.all(20),
             child: Row(
               children: [
-                Icon(Icons.folder_off_rounded,
-                    size: 32, color: colors.onSurfaceVariant),
+                const NitroAnimatedIcon(
+                  kind: NitroIconKind.sharedFolders,
+                  size: 36,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
@@ -1166,19 +1209,19 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                   child: Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
                           color: (folder.isReadWrite
                                   ? AppColors.indigoAccent
                                   : AppColors.success)
                               .withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Icon(
-                          Icons.folder_rounded,
-                          color: folder.isReadWrite
-                              ? AppColors.indigoAccent
-                              : AppColors.success,
+                        child: NitroAnimatedIcon(
+                          kind: folder.isReadWrite
+                              ? NitroIconKind.sharedFolderUser
+                              : NitroIconKind.sharedFolders,
+                          size: 26,
                         ),
                       ),
                       const SizedBox(width: 14),
@@ -1232,6 +1275,7 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                             folderName: folder.name,
                             rootPath: folder.path,
                             onLoadEntries: widget.onListFolderEntries!,
+                            onPrintFile: widget.onPrintFile,
                             onOpenExplorer: widget.onOpenExplorer == null
                                 ? null
                                 : () => widget.onOpenExplorer!(folder.path),
@@ -1250,21 +1294,27 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                         tooltip: 'Remove Folder',
                         onPressed: () =>
                             widget.onRemoveAuthorizedFolder(folder.id),
-                        icon: const Icon(Icons.delete_outline_rounded,
-                            color: AppColors.danger),
+                        icon: const NitroAnimatedIcon(
+                          kind: NitroIconKind.clearTrash,
+                          size: 20,
+                          hoverable: true,
+                        ),
                       ),
                     ],
                   ),
                 ),
               )),
 
-        // Windows Shared Folders currently active on this PC (view files + opt-in)
+        // Windows Shared Folders currently active on this PC (view files + opt-in + security controls)
         Builder(
           builder: (context) {
-            final winShares = widget.snapshot.sharedFolders
-                .where((s) => !s.isSpecial && s.exists && s.path.isNotEmpty)
+            final allValidShares = widget.snapshot.sharedFolders
+                .where((s) => s.exists && s.path.isNotEmpty)
                 .toList();
-            if (winShares.isEmpty) return const SizedBox.shrink();
+            final winShares = allValidShares
+                .where((s) => _showSystemWindowsShares || !s.isSpecial)
+                .toList();
+            final hasSystemShares = allValidShares.any((s) => s.isSpecial);
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1272,113 +1322,301 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                 const SizedBox(height: 18),
                 SectionHeader(
                   'WINDOWS SHARED FOLDERS ON THIS PC (${winShares.length})',
-                  trailing: widget.onRefresh == null
-                      ? null
-                      : OutlinedButton.icon(
-                          onPressed: widget.onRefresh,
-                          icon: const Icon(Icons.refresh_rounded, size: 15),
-                          label: const Text('Refresh'),
-                        ),
-                ),
-                ...winShares.map((s) {
-                  final normalizedWinPath = s.path.trim().toLowerCase();
-                  final alreadyOnPhone = sec.authorizedFolders.any(
-                    (f) => f.path.trim().toLowerCase() == normalizedWinPath,
-                  );
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: AppSurfaceCard(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: (alreadyOnPhone
-                                      ? AppColors.success
-                                      : AppColors.windowsBlue)
-                                  .withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              Icons.folder_shared_rounded,
-                              color: alreadyOnPhone
-                                  ? AppColors.success
-                                  : AppColors.windowsBlue,
-                            ),
+                  trailing: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (hasSystemShares)
+                        NitroNeuPillButton(
+                          onPressed: () => setState(
+                            () => _showSystemWindowsShares =
+                                !_showSystemWindowsShares,
                           ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          leading: NitroAnimatedIcon(
+                            kind: NitroIconKind.systemShares,
+                            size: 15,
+                            active: _showSystemWindowsShares,
+                          ),
+                          label: _showSystemWindowsShares
+                              ? 'Hide System Shares'
+                              : 'System Shares',
+                        ),
+                      if (widget.onRefresh != null)
+                        NitroNeuPillButton(
+                          onPressed: widget.onRefresh,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          leading: const NitroAnimatedIcon(
+                            kind: NitroIconKind.refresh,
+                            size: 15,
+                          ),
+                          label: 'Refresh',
+                        ),
+                    ],
+                  ),
+                ),
+                if (winShares.isEmpty)
+                  AppSurfaceCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Row(
+                      children: [
+                        const NitroAnimatedIcon(
+                          kind: NitroIconKind.sharedFolders,
+                          size: 32,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            'No Windows folders are currently shared on your local network. Existing Windows network shares appear here with security checks and phone access controls.',
+                            style: TextStyle(color: colors.onSurfaceVariant),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  ...winShares.map((s) {
+                    final normalizedWinPath = s.path.trim().toLowerCase();
+                    final matchedRule = sec.authorizedFolders
+                        .where(
+                          (f) =>
+                              f.path.trim().toLowerCase() == normalizedWinPath,
+                        )
+                        .firstOrNull;
+                    final alreadyOnPhone = matchedRule != null;
+                    final blocked = s.isSensitiveBlocked || s.isSpecial;
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: AppSurfaceCard(
+                        padding: const EdgeInsets.all(16),
+                        borderColor: s.isSensitiveBlocked
+                            ? AppColors.danger.withValues(alpha: 0.35)
+                            : s.exposesEveryone
+                                ? AppColors.warning.withValues(alpha: 0.40)
+                                : alreadyOnPhone
+                                    ? AppColors.success.withValues(alpha: 0.32)
+                                    : null,
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: (blocked
+                                        ? AppColors.danger
+                                        : (alreadyOnPhone
+                                            ? AppColors.success
+                                            : AppColors.windowsBlue))
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: NitroAnimatedIcon(
+                                kind: blocked
+                                    ? NitroIconKind.security
+                                    : (alreadyOnPhone
+                                        ? NitroIconKind.sharedFolderUser
+                                        : NitroIconKind.sharedFolders),
+                                size: 26,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        s.name,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      if (s.isSpecial)
+                                        const HostStatusBadge(
+                                          label: 'System Share (Blocked)',
+                                          color: AppColors.warning,
+                                        )
+                                      else if (s.isSensitiveBlocked)
+                                        const HostStatusBadge(
+                                          label: 'Blocked (Sensitive Path)',
+                                          color: AppColors.danger,
+                                        )
+                                      else
+                                        HostStatusBadge(
+                                          label: alreadyOnPhone
+                                              ? 'Allowed on Phone'
+                                              : 'Windows Only',
+                                          color: alreadyOnPhone
+                                              ? AppColors.success
+                                              : AppColors.warning,
+                                        ),
+                                      if (s.exposesEveryone)
+                                        const HostStatusBadge(
+                                          label: 'LAN Open (Everyone)',
+                                          color: AppColors.warning,
+                                        )
+                                      else if (s.accessSummary.isNotEmpty &&
+                                          !s.isSpecial)
+                                        HostStatusBadge(
+                                          label: s.accessSummary,
+                                          color: AppColors.windowsBlue,
+                                        ),
+                                      if (matchedRule != null)
+                                        HostStatusBadge(
+                                          label: matchedRule.isReadWrite
+                                              ? 'Phone: View & Upload'
+                                              : 'Phone: View Only',
+                                          color: matchedRule.isReadWrite
+                                              ? AppColors.indigoAccent
+                                              : AppColors.brand,
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    s.path,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  if (s.securityNote != null &&
+                                      s.securityNote!.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 3),
                                     Text(
-                                      s.name,
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
+                                      s.securityNote!,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: s.isSensitiveBlocked
+                                            ? AppColors.danger
+                                            : AppColors.warning,
                                       ),
                                     ),
-                                    HostStatusBadge(
-                                      label: alreadyOnPhone
-                                          ? 'Allowed on Phone'
-                                          : 'Windows Only',
-                                      color: alreadyOnPhone
-                                          ? AppColors.success
-                                          : AppColors.warning,
-                                    ),
                                   ],
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  s.path,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (widget.onListFolderEntries != null) ...[
-                            OutlinedButton.icon(
-                              onPressed: () => showHostFolderBrowserDialog(
-                                context,
-                                folderName: s.name,
-                                rootPath: s.path,
-                                onLoadEntries: widget.onListFolderEntries!,
-                                onOpenExplorer: widget.onOpenExplorer == null
-                                    ? null
-                                    : () => widget.onOpenExplorer!(s.path),
+                                ],
                               ),
-                              icon: const Icon(Icons.visibility_rounded,
-                                  size: 15),
-                              label: const Text('View Files'),
                             ),
-                            const SizedBox(width: 8),
+                            if (widget.onListFolderEntries != null &&
+                                !blocked) ...[
+                              NitroNeuPillButton(
+                                onPressed: () => showHostFolderBrowserDialog(
+                                  context,
+                                  folderName: s.name,
+                                  rootPath: s.path,
+                                  onLoadEntries: widget.onListFolderEntries!,
+                                  onPrintFile: widget.onPrintFile,
+                                  onOpenExplorer: widget.onOpenExplorer == null
+                                      ? null
+                                      : () => widget.onOpenExplorer!(s.path),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 9,
+                                ),
+                                leading: const NitroAnimatedIcon(
+                                  kind: NitroIconKind.printQueueDocs,
+                                  size: 16,
+                                ),
+                                label: 'View Files',
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            if (!blocked && !alreadyOnPhone)
+                              NitroNeuPillButton(
+                                onPressed: () => _openAddFolderDialog(
+                                  prefillName: s.name,
+                                  prefillPath: s.path,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 9,
+                                ),
+                                leading: const NitroAnimatedIcon(
+                                  kind: NitroIconKind.pairedDevices,
+                                  size: 16,
+                                ),
+                                label: 'Allow on Phone',
+                              ),
+                            if (!blocked && matchedRule != null) ...[
+                              NitroNeuPillButton(
+                                onPressed: () => _openAddFolderDialog(
+                                  existing: matchedRule,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                leading: const NitroAnimatedIcon(
+                                  kind: NitroIconKind.security,
+                                  size: 16,
+                                ),
+                                label: 'Edit Access',
+                              ),
+                              const SizedBox(width: 8),
+                              NitroNeuPillButton(
+                                onPressed: () => widget
+                                    .onRemoveAuthorizedFolder(matchedRule.id),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                leading: const NitroAnimatedIcon(
+                                  kind: NitroIconKind.clearTrash,
+                                  size: 16,
+                                  hoverable: true,
+                                ),
+                                label: 'Lock Phone',
+                              ),
+                            ],
+                            if (!s.isSpecial &&
+                                widget.onRemoveWindowsShare != null) ...[
+                              const SizedBox(width: 8),
+                              NitroNeuCircleButton(
+                                size: 38,
+                                tooltip: 'Stop Windows Network Share',
+                                onPressed: () async {
+                                  final ok =
+                                      await AppModal.showSmoothDialog<bool>(
+                                    context: context,
+                                    builder: (_) => AppConfirmDialog(
+                                      title: 'Stop Network Share?',
+                                      message:
+                                          'Stop sharing "${s.name}" (${s.path}) on the Windows local network? Requires Windows administrator approval.',
+                                      confirmLabel: 'Stop Sharing',
+                                      isDestructive: true,
+                                      icon: Icons.folder_off_rounded,
+                                    ),
+                                  );
+                                  if (ok == true) {
+                                    await widget.onRemoveWindowsShare!(s.name);
+                                  }
+                                },
+                                child: const NitroAnimatedIcon(
+                                  kind: NitroIconKind.clearTrash,
+                                  size: 18,
+                                  hoverable: true,
+                                ),
+                              ),
+                            ],
                           ],
-                          if (!alreadyOnPhone)
-                            FilledButton.tonalIcon(
-                              onPressed: () => widget.onSaveAuthorizedFolder(
-                                name: s.name,
-                                path: s.path,
-                                accessMode: 'ReadOnly',
-                                allowedDeviceIds: const [],
-                              ),
-                              icon: const Icon(Icons.phone_android_rounded,
-                                  size: 15),
-                              label: const Text('Allow on Phone'),
-                            ),
-                        ],
+                        ),
                       ),
-                    ),
-                  );
-                }),
+                    );
+                  }),
               ],
             );
           },
@@ -1408,17 +1646,17 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                       Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
                               color: _permColor(d.permissionLevel, d.isBlocked)
                                   .withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                            child: Icon(
-                              d.isBlocked
-                                  ? Icons.block_rounded
-                                  : Icons.smartphone_rounded,
-                              color: _permColor(d.permissionLevel, d.isBlocked),
+                            child: NitroAnimatedIcon(
+                              kind: d.isBlocked
+                                  ? NitroIconKind.stop
+                                  : NitroIconKind.pairedDevices,
+                              size: 26,
                             ),
                           ),
                           const SizedBox(width: 14),
@@ -1479,13 +1717,14 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          DropdownButton<String>(
+                          ShadSelect<String>(
                             value: d.permissionLevel,
+                            compact: true,
+                            enabled: !d.isBlocked,
                             onChanged: d.isBlocked
                                 ? null
                                 : (val) {
-                                    if (val != null &&
-                                        val != d.permissionLevel) {
+                                    if (val != d.permissionLevel) {
                                       widget.onSetDevicePermission(
                                         d.deviceId,
                                         val,
@@ -1496,17 +1735,17 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                                     }
                                   },
                             items: const [
-                              DropdownMenuItem(
+                              ShadSelectItem(
                                 value: 'PrintOnly',
-                                child: Text('Print Only'),
+                                label: 'Print Only',
                               ),
-                              DropdownMenuItem(
+                              ShadSelectItem(
                                 value: 'FilesRead',
-                                child: Text('View & Print Files'),
+                                label: 'View & Print Files',
                               ),
-                              DropdownMenuItem(
+                              ShadSelectItem(
                                 value: 'FilesReadWrite',
-                                child: Text('View, Print & Upload'),
+                                label: 'View, Print & Upload',
                               ),
                             ],
                           ),
@@ -1551,8 +1790,11 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.danger,
                             ),
-                            icon: const Icon(Icons.delete_outline_rounded,
-                                size: 15),
+                            icon: const NitroAnimatedIcon(
+                              kind: NitroIconKind.clearTrash,
+                              size: 16,
+                              hoverable: true,
+                            ),
                             label: const Text('Remove Pairing'),
                           ),
                         ],
@@ -1575,10 +1817,14 @@ class _HostSecurityViewState extends State<HostSecurityView> {
                   selected: _auditFilter == f,
                   onSelected: (_) => setState(() => _auditFilter = f),
                 ),
-              OutlinedButton.icon(
+              NitroNeuPillButton(
                 onPressed: sec.auditLogs.isEmpty ? null : widget.onClearAudit,
-                icon: const Icon(Icons.clear_all_rounded, size: 16),
-                label: const Text('Clear'),
+                leading: const NitroAnimatedIcon(
+                  kind: NitroIconKind.clearTrash,
+                  size: 16,
+                  hoverable: true,
+                ),
+                label: 'Clear',
               ),
             ],
           ),

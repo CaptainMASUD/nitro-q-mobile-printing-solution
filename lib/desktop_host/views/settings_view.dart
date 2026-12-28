@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui_kit.dart';
 import '../models/host_models.dart';
+import '../theme/nitro_neumorphic.dart';
+import '../widgets/host_ui_widgets.dart';
+import '../widgets/nitro_3d_icons.dart';
 
 class HostSettingsView extends StatefulWidget {
   const HostSettingsView({
@@ -143,83 +146,174 @@ class _HostSettingsViewState extends State<HostSettingsView> {
         const SizedBox(height: 18),
 
         AppSurfaceCard(
-          padding: const EdgeInsets.all(8),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
+          padding: const EdgeInsets.all(18),
+          child: Row(
             children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.dark_mode_rounded,
-                    color: AppColors.indigoAccent),
-                title: const Text(
-                  'Dark Mode Console',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                    'Switch between clean light mode and dark appearance.'),
-                value: settings.darkMode,
-                onChanged: (v) => onSaveSettings(
-                  startWithWindows: settings.startWithWindows,
-                  minimizeToTrayOnClose: settings.minimizeToTrayOnClose,
-                  startMinimized: settings.startMinimized,
-                  darkMode: v,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.asset(
+                  'assets/logos/nitroq_logo_starting.png',
+                  width: 52,
+                  height: 52,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox(
+                    width: 52,
+                    height: 52,
+                  ),
                 ),
               ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.login_rounded,
-                    color: AppColors.brand),
-                title: const Text(
-                  'Start NitroQ Host at Windows Sign-In',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                    'Automatically launch the management console tray icon when you log in.'),
-                value: settings.startWithWindows,
-                onChanged: (v) => onSaveSettings(
-                  startWithWindows: v,
-                  minimizeToTrayOnClose: settings.minimizeToTrayOnClose,
-                  startMinimized: settings.startMinimized,
-                  darkMode: settings.darkMode,
-                ),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.minimize_rounded,
-                    color: AppColors.windowsBlue),
-                title: const Text(
-                  'Start Minimized in System Tray',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                    'Keep the dashboard tucked cleanly in the notification tray on startup.'),
-                value: settings.startMinimized,
-                onChanged: (v) => onSaveSettings(
-                  startWithWindows: settings.startWithWindows,
-                  minimizeToTrayOnClose: settings.minimizeToTrayOnClose,
-                  startMinimized: v,
-                  darkMode: settings.darkMode,
-                ),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.notifications_active_rounded,
-                    color: AppColors.success),
-                title: const Text(
-                  'Minimize to System Tray on Close',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                    'Clicking X hides the console while keeping the background service active.'),
-                value: settings.minimizeToTrayOnClose,
-                onChanged: (v) => onSaveSettings(
-                  startWithWindows: settings.startWithWindows,
-                  minimizeToTrayOnClose: v,
-                  startMinimized: settings.startMinimized,
-                  darkMode: settings.darkMode,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: Theme.of(context).brightness == Brightness.dark
+                          ? const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            )
+                          : EdgeInsets.zero,
+                      decoration:
+                          Theme.of(context).brightness == Brightness.dark
+                              ? BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.94),
+                                  borderRadius: BorderRadius.circular(9),
+                                )
+                              : null,
+                      child: Image.asset(
+                        'assets/logos/nitroq_logo_inside.png',
+                        height: 22,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Desktop Print Host • v${_updateResult?.currentVersion ?? "2.0.0"} • IPP, Wi-Fi & Windows SMB',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        AppSurfaceCard(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: _SettingsIconWell(
+                    child: NitroAnimatedIcon(
+                      kind: NitroIconKind.themeToggle,
+                      size: 26,
+                      isDark: Theme.of(context).brightness == Brightness.dark,
+                      hoverable: true,
+                    ),
+                  ),
+                  title: const Text(
+                    'Dark Mode Console',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                      'Switch between clean light mode and dark appearance.'),
+                  value: settings.darkMode,
+                  onChanged: (v) => onSaveSettings(
+                    startWithWindows: settings.startWithWindows,
+                    minimizeToTrayOnClose: settings.minimizeToTrayOnClose,
+                    startMinimized: settings.startMinimized,
+                    darkMode: v,
+                  ),
+                ),
+                Divider(
+                  height: 1,
+                  indent: 68,
+                  color: colors.outlineVariant.withValues(alpha: 0.35),
+                ),
+                SwitchListTile(
+                  secondary: const _SettingsIconWell(
+                    child: NitroAnimatedIcon(
+                      kind: NitroIconKind.security,
+                      size: 26,
+                      hoverable: true,
+                    ),
+                  ),
+                  title: const Text(
+                    'Start NitroQ Host at Windows Sign-In',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                      'Launch the desktop tray console automatically at sign-in.'),
+                  value: settings.startWithWindows,
+                  onChanged: (v) => onSaveSettings(
+                    startWithWindows: v,
+                    minimizeToTrayOnClose: settings.minimizeToTrayOnClose,
+                    startMinimized: settings.startMinimized,
+                    darkMode: settings.darkMode,
+                  ),
+                ),
+                Divider(
+                  height: 1,
+                  indent: 68,
+                  color: colors.outlineVariant.withValues(alpha: 0.35),
+                ),
+                SwitchListTile(
+                  secondary: const _SettingsIconWell(
+                    child: NitroAnimatedIcon(
+                      kind: NitroIconKind.dashboard,
+                      size: 26,
+                      hoverable: true,
+                    ),
+                  ),
+                  title: const Text(
+                    'Start Minimized in System Tray',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                      'Keep the dashboard tucked quietly in your Windows tray.'),
+                  value: settings.startMinimized,
+                  onChanged: (v) => onSaveSettings(
+                    startWithWindows: settings.startWithWindows,
+                    minimizeToTrayOnClose: settings.minimizeToTrayOnClose,
+                    startMinimized: v,
+                    darkMode: settings.darkMode,
+                  ),
+                ),
+                Divider(
+                  height: 1,
+                  indent: 68,
+                  color: colors.outlineVariant.withValues(alpha: 0.35),
+                ),
+                SwitchListTile(
+                  secondary: const _SettingsIconWell(
+                    child: NitroAnimatedIcon(
+                      kind: NitroIconKind.connectPhone,
+                      size: 26,
+                      hoverable: true,
+                    ),
+                  ),
+                  title: const Text(
+                    'Minimize to System Tray on Close',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                      'Closing the window keeps wireless printing running in the tray.'),
+                  value: settings.minimizeToTrayOnClose,
+                  onChanged: (v) => onSaveSettings(
+                    startWithWindows: settings.startWithWindows,
+                    minimizeToTrayOnClose: v,
+                    startMinimized: settings.startMinimized,
+                    darkMode: settings.darkMode,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -233,20 +327,43 @@ class _HostSettingsViewState extends State<HostSettingsView> {
               const SectionHeader('BACKGROUND SERVICE & DATA FOLDER'),
               Row(
                 children: [
+                  _SettingsIconWell(
+                    size: 46,
+                    child: NitroAnimatedIcon(
+                      kind: NitroIconKind.printers,
+                      size: 28,
+                      online: serviceStatus.toLowerCase() == 'running',
+                      hoverable: true,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Background Service: $serviceStatus',
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text(
+                              'Background Service',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            HostStatusBadge(
+                              label: serviceStatus,
+                              color: serviceStatus.toLowerCase() == 'running'
+                                  ? AppColors.success
+                                  : AppColors.warning,
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Settings & Data Folder: ${settings.dataDirectory}',
+                          'Settings folder: ${settings.dataDirectory}',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: colors.onSurfaceVariant,
@@ -255,10 +372,15 @@ class _HostSettingsViewState extends State<HostSettingsView> {
                       ],
                     ),
                   ),
-                  FilledButton.icon(
+                  const SizedBox(width: 12),
+                  NitroNeuPillButton(
                     onPressed: onRestartService,
-                    icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                    label: const Text('Restart Service'),
+                    leading: const NitroAnimatedIcon(
+                      kind: NitroIconKind.restart,
+                      size: 17,
+                      hoverable: true,
+                    ),
+                    label: 'Restart Service',
                   ),
                 ],
               ),
@@ -274,13 +396,13 @@ class _HostSettingsViewState extends State<HostSettingsView> {
               children: [
                 const SectionHeader('SOFTWARE UPDATES'),
                 Text(
-                  'Installed version: v${_updateResult?.currentVersion ?? "2.0.0"}. Paste an HTTPS release manifest link (version.json) to check for verified NitroQ updates.',
+                  'Installed version: v${_updateResult?.currentVersion ?? "2.0.0"}. Check for verified NitroQ releases directly from this console.',
                   style: TextStyle(
                     fontSize: 12.5,
                     color: colors.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -288,19 +410,42 @@ class _HostSettingsViewState extends State<HostSettingsView> {
                         controller: _manifestCtrl,
                         style: const TextStyle(fontSize: 13),
                         decoration: const InputDecoration(
-                          labelText: 'Update Feed URL (HTTPS)',
+                          labelText: 'Update Link (HTTPS)',
                           hintText: 'https://your-domain.com/nitroq/version.json',
-                          prefixIcon: Icon(Icons.system_update_alt_rounded, size: 17),
+                          prefixIcon: Padding(
+                            padding: EdgeInsets.all(9),
+                            child: NitroAnimatedIcon(
+                              kind: NitroIconKind.softwareUpdate,
+                              size: 20,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    FilledButton.icon(
+                    const SizedBox(width: 12),
+                    NitroPrimaryGradientButton(
                       onPressed: _checkingUpdates ? null : _checkUpdates,
-                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                      label: Text(
-                        _checkingUpdates ? 'Checking...' : 'Check for Updates',
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 11,
                       ),
+                      icon: Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: NitroAnimatedIcon(
+                          kind: _checkingUpdates
+                              ? NitroIconKind.refresh
+                              : NitroIconKind.softwareUpdate,
+                          size: 15,
+                          busy: _checkingUpdates,
+                        ),
+                      ),
+                      label: _checkingUpdates
+                          ? 'Checking...'
+                          : 'Check for Updates',
                     ),
                   ],
                 ),
@@ -324,7 +469,7 @@ class _HostSettingsViewState extends State<HostSettingsView> {
                               ? AppColors.brand
                               : AppColors.success)
                           .withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: (_updateResult!.updateAvailable
                                 ? AppColors.brand
@@ -337,6 +482,13 @@ class _HostSettingsViewState extends State<HostSettingsView> {
                       children: [
                         Row(
                           children: [
+                            NitroAnimatedIcon(
+                              kind: _updateResult!.updateAvailable
+                                  ? NitroIconKind.softwareUpdate
+                                  : NitroIconKind.security,
+                              size: 22,
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Text(
                                 _updateResult!.updateAvailable
@@ -351,15 +503,28 @@ class _HostSettingsViewState extends State<HostSettingsView> {
                             if (_updateResult!.updateAvailable &&
                                 _updateResult!.hasVerifiedChecksum &&
                                 widget.onInstallUpdate != null)
-                              FilledButton.icon(
+                              NitroPrimaryGradientButton(
                                 onPressed:
                                     _installingUpdate ? null : _installUpdate,
-                                icon: const Icon(Icons.download_rounded, size: 16),
-                                label: Text(
-                                  _installingUpdate
-                                      ? 'Downloading...'
-                                      : 'Download & Update',
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
                                 ),
+                                icon: Container(
+                                  padding: const EdgeInsets.all(2.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: NitroAnimatedIcon(
+                                    kind: NitroIconKind.softwareUpdate,
+                                    size: 15,
+                                    busy: _installingUpdate,
+                                  ),
+                                ),
+                                label: _installingUpdate
+                                    ? 'Downloading...'
+                                    : 'Download & Update',
                               ),
                           ],
                         ),
@@ -389,17 +554,23 @@ class _HostSettingsViewState extends State<HostSettingsView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SectionHeader(
-                  'LIVE AGENT & HOST DIAGNOSTIC LOGS',
-                  trailing: OutlinedButton.icon(
+                  'DIAGNOSTIC LOGS',
+                  trailing: NitroNeuPillButton(
                     onPressed: _loadingLogs ? null : _refreshLogs,
-                    icon: const Icon(Icons.terminal_rounded, size: 16),
-                    label: Text(_logs == null ? 'Load Logs' : 'Refresh'),
+                    leading: NitroAnimatedIcon(
+                      kind: _logs == null
+                          ? NitroIconKind.history
+                          : NitroIconKind.refresh,
+                      size: 16,
+                      busy: _loadingLogs,
+                    ),
+                    label: _logs == null ? 'View Logs' : 'Refresh',
                   ),
                 ),
                 const SizedBox(height: 6),
                 if (_logs == null)
                   Text(
-                    'Click "Load Logs" to inspect recent Windows Agent & Desktop Host events.',
+                    'Click "View Logs" if you need to check recent activity or troubleshoot a printer issue.',
                     style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
                   )
                 else
@@ -428,6 +599,36 @@ class _HostSettingsViewState extends State<HostSettingsView> {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _SettingsIconWell extends StatelessWidget {
+  const _SettingsIconWell({
+    required this.child,
+    this.size = 42,
+  });
+
+  final Widget child;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : const Color(0xFFE7EEFC).withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isDark ? 0.09 : 0.90),
+          width: 0.9,
+        ),
+      ),
+      child: Center(child: child),
     );
   }
 }

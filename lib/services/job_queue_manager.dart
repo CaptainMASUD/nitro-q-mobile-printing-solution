@@ -112,6 +112,7 @@ class JobQueueManager {
     required Uint8List pdfBytes,
     required String fileName,
     required PrintJobOptions options,
+    PrintJobOptions? wireOptions,
     int pageCount = 0,
   }) async {
     final jobUuid = generateJobUuid();
@@ -171,6 +172,7 @@ class JobQueueManager {
       initialRecord,
       device,
       pdfBytes,
+      wireOptions: wireOptions,
       forceAsyncQueue: isScheduled ||
           controller.history.any((r) =>
               r.id != initialRecord.id &&
@@ -185,12 +187,13 @@ class JobQueueManager {
     PrintRecord record,
     PrinterDevice device,
     Uint8List pdfBytes, {
+    PrintJobOptions? wireOptions,
     bool forceAsyncQueue = false,
   }) async {
     final effective = await _resolveEffectivePrinter(device);
 
     if (effective.isIpp) {
-      return _submitIpp(record, effective, pdfBytes);
+      return _submitIpp(record, effective, pdfBytes, wireOptions: wireOptions);
     }
 
     if (!effective.useConnector) {
@@ -296,8 +299,9 @@ class JobQueueManager {
   Future<PrintRecord> _submitIpp(
     PrintRecord record,
     PrinterDevice device,
-    Uint8List pdfBytes,
-  ) async {
+    Uint8List pdfBytes, {
+    PrintJobOptions? wireOptions,
+  }) async {
     try {
       final cap = await ipp.probe(device);
       _ippCapabilities[device.id] = cap;
@@ -305,7 +309,7 @@ class JobQueueManager {
         device,
         pdfBytes,
         record.fileName,
-        options: record.options,
+        options: wireOptions ?? record.options,
       );
       final parsedJobId = int.tryParse(reply.jobId ?? '');
       final supportsTracking = parsedJobId != null && cap.canQueryJob;
@@ -471,10 +475,16 @@ class JobQueueManager {
           status: 'Queued',
           details: 'Connecting to ${printer.name}...',
         );
+        final offlineWireOpts = (printer.isIpp &&
+                job.pageCount > 0 &&
+                (job.options.landscape || !job.options.isAllPages))
+            ? job.options.copyWith(landscape: false, pageRange: '')
+            : null;
         final result = await _dispatchRecordWithBytes(
           updatedAttempt,
           printer,
           bytes,
+          wireOptions: offlineWireOpts,
         );
         // Stop auto-retry if user set retry limit and exceeded retries while offline?
         // Note: Offline wait keeps retrying connectivity cleanly until printed OR cancelled by user,

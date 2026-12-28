@@ -3,13 +3,13 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
-import 'package:pdf/pdf.dart';
 import 'models/print_host.dart';
 import 'models/print_job_options.dart';
 import 'models/printer_device.dart';
 import 'models/printer_health.dart';
 import 'models/print_record.dart';
 import 'screens/print_hosts_screen.dart';
+import 'screens/print_preview_screen.dart';
 import 'screens/host_files_screen.dart';
 import 'screens/edit_windows_printer_screen.dart';
 import 'screens/edit_ipp_printer_screen.dart';
@@ -19,6 +19,7 @@ import 'screens/tabs/printers_tab.dart';
 import 'screens/tabs/settings_tab.dart';
 import 'services/app_storage.dart';
 import 'services/app_controller.dart';
+import 'services/app_update_service.dart';
 import 'services/document_service.dart';
 import 'services/discovery_service.dart';
 import 'services/ipp_service.dart';
@@ -34,8 +35,11 @@ import 'widgets/app_glass_popup.dart';
 import 'widgets/app_loaders.dart';
 import 'widgets/app_transitions.dart';
 import 'widgets/app_ui_kit.dart';
+import 'widgets/app_update_dialog.dart';
 import 'widgets/live_print_sheet.dart';
+import 'widgets/nitro_mobile_artwork.dart';
 import 'widgets/print_options_sheet.dart';
+import 'widgets/shadcn_controls.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -140,6 +144,9 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
   bool _didInitialAutoScan = false;
   bool _didInitialJobSync = false;
   DocumentService documents = DocumentService(enableShapedFallback: true);
+  SelectedDocument? _cachedConvertedSource;
+  Uint8List? _cachedConvertedPdfBytes;
+  final AppUpdateService _updateService = AppUpdateService();
   final IppService ipp = IppService();
   final DiscoveryService discovery = DiscoveryService();
   final SmbService smb = SmbService();
@@ -162,6 +169,33 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
     _initNetworkAndJobs();
     _maybeScheduleInitialStatusRefresh();
     _maybeScheduleInitialAutoDiscovery();
+    unawaited(_checkUpdatesAndWhatsNew());
+  }
+
+  Future<void> _checkUpdatesAndWhatsNew() async {
+    if (widget.controller.storage.isInMemory) return;
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!mounted || _disposed) return;
+
+    final whatsNew = await _updateService.getPendingWhatsNew(isDesktop: false);
+    if (whatsNew != null && mounted && !_disposed) {
+      await showWhatsNewDialog(context, payload: whatsNew, isDesktop: false);
+      await _updateService.markWhatsNewSeen();
+      return;
+    }
+
+    final remote = await _updateService.checkForUpdate();
+    if (remote != null && mounted && !_disposed) {
+      await showUpdateAvailableDialog(
+        context,
+        release: remote,
+        isDesktop: false,
+        onLater: () => unawaited(_updateService.dismissRemoteVersion(remote)),
+        onDownloadRequested: (_) => _notice(
+          'Update link copied. Open it in your browser to install NitroQ v${remote.version}.',
+        ),
+      );
+    }
   }
 
   @override
@@ -362,13 +396,15 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
             photoBatch: docs.map((d) => d.bytes).toList(growable: false),
           );
         } else {
-          final pdfBytes = await documents.imagesToPdf(
-            docs.map((d) => d.bytes).toList(growable: false),
-          );
-          incoming = SelectedDocument(
-            name: 'Shared_Photos_${docs.length}.pdf',
-            bytes: pdfBytes,
-          );
+          final mergedPdf = await documents.mergeDocumentsToPdf(docs);
+          if (mergedPdf != null) {
+            incoming = SelectedDocument(
+              name: 'Shared_Documents_${docs.length}.pdf',
+              bytes: mergedPdf,
+            );
+          } else {
+            incoming = docs.first;
+          }
         }
       }
 
@@ -503,6 +539,12 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
     _showPrintOptions();
   }
 
+  Future<void> _openSharedDocumentForPreview(SelectedDocument doc) async {
+    if (!mounted) return;
+    setState(() => selected = doc);
+    await _preview();
+  }
+
   void _openSharedFiles({PrintHost? initialHost}) {
     AppRoute.push<void>(
       context,
@@ -510,6 +552,7 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
         controller: widget.controller,
         initialHost: initialHost,
         onPrintDocument: _openSharedDocumentForPrint,
+        onPreviewDocument: _openSharedDocumentForPreview,
       ),
     );
   }
@@ -580,97 +623,63 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
 
   void _notice(String message) {
     if (!mounted) return;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final msgLower = message.toLowerCase();
-
-    final (icon, iconColor, bgColor, borderColor) = () {
-      if (msgLower.contains('success') ||
-          msgLower.contains('accepted') ||
-          msgLower.contains('verified') ||
-          msgLower.contains('online') ||
-          msgLower.contains('saved') ||
-          msgLower.contains('paired')) {
-        return (
-          Icons.check_circle_rounded,
-          const Color(0xFF10B981),
-          isDark ? const Color(0xFF0E2A1E) : const Color(0xFFE6F7F0),
-          const Color(0xFF10B981).withValues(alpha: 0.35),
-        );
-      } else if (msgLower.contains('unverified') ||
-          msgLower.contains('time') ||
-          msgLower.contains('wait') ||
-          msgLower.contains('warning')) {
-        return (
-          Icons.warning_amber_rounded,
-          const Color(0xFFF59E0B),
-          isDark ? const Color(0xFF2F2107) : const Color(0xFFFEF3C7),
-          const Color(0xFFF59E0B).withValues(alpha: 0.35),
-        );
-      } else if (msgLower.contains('fail') ||
-          msgLower.contains('error') ||
-          msgLower.contains('refused') ||
-          msgLower.contains('denied') ||
-          msgLower.contains('unreachable') ||
-          msgLower.contains('offline')) {
-        return (
-          Icons.error_outline_rounded,
-          const Color(0xFFEF4444),
-          isDark ? const Color(0xFF321315) : const Color(0xFFFEE2E2),
-          const Color(0xFFEF4444).withValues(alpha: 0.35),
-        );
-      } else {
-        return (
-          Icons.info_outline_rounded,
-          const Color(0xFF3843D0),
-          isDark ? const Color(0xFF181F38) : const Color(0xFFEEF2FF),
-          const Color(0xFF3843D0).withValues(alpha: 0.35),
-        );
-      }
-    }();
-
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        elevation: 6,
-        backgroundColor: bgColor,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: borderColor, width: 1.2),
-        ),
-        duration: const Duration(seconds: 4),
-        content: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: iconColor, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  height: 1.3,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    showNitroToast(context, message);
   }
 
   String _errorText(Object e) =>
       e.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', '');
+
+  Future<Uint8List?> _tryConvertOfficeViaPairedPc(SelectedDocument doc) async {
+    const convertibleExts = {'doc', 'docx', 'rtf'};
+    if (doc.isPhotoBatch ||
+        !convertibleExts.contains(doc.extension) ||
+        doc.bytes.isEmpty ||
+        doc.bytes.length > 35 * 1024 * 1024) {
+      return null;
+    }
+    if (identical(_cachedConvertedSource, doc) &&
+        _cachedConvertedPdfBytes != null) {
+      return _cachedConvertedPdfBytes;
+    }
+
+    final candidates = widget.controller.hosts
+        .where((h) =>
+            h.isOnline && h.officeConversionAvailable && !h.isBlocked)
+        .toList();
+    if (candidates.isEmpty) return null;
+
+    final preferredHostId = widget.controller.defaultPrinter?.hostId;
+    if (preferredHostId != null) {
+      candidates.sort((a, b) {
+        if (a.id == preferredHostId) return -1;
+        if (b.id == preferredHostId) return 1;
+        return 0;
+      });
+    }
+
+    for (final host in candidates) {
+      var token = await widget.controller.getHostAuthToken(host.id);
+      if (token == null || token.isEmpty) token = host.authToken;
+      if (token.isEmpty) continue;
+
+      final pdf = await smb.connector.convertDocumentToPdf(
+        host.host,
+        host.port,
+        documentBytes: doc.bytes,
+        fileName: doc.name,
+        authToken: token,
+        deviceId: host.deviceId,
+        secure: host.secure,
+        certificateSha256: host.certificateSha256,
+      );
+      if (pdf != null && pdf.length >= 5) {
+        _cachedConvertedSource = doc;
+        _cachedConvertedPdfBytes = pdf;
+        return pdf;
+      }
+    }
+    return null;
+  }
 
   Future<PreparedPdfResult?> _preparePdf({
     PrintJobOptions options = const PrintJobOptions(),
@@ -695,6 +704,19 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
           subtitle: 'Applying print settings for "${selected!.name}".',
         );
       }
+      // For flowable Word/RTF files printed in Landscape, use DocumentService's
+      // native landscape reflow so tables and paragraphs fill the wide sheet
+      // instead of shrinking a PC-converted Portrait PDF.
+      if (!options.landscape) {
+        final pcConverted = await _tryConvertOfficeViaPairedPc(selected!);
+        if (pcConverted != null) {
+          return await documents.preparePdf(
+            SelectedDocument(name: '${selected!.name}.pdf', bytes: pcConverted),
+            options: options,
+            forPreview: forPreview,
+          );
+        }
+      }
       return await documents.preparePdf(
         selected!,
         options: options,
@@ -716,6 +738,8 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
   Future<String?> _preview({
     PrintJobOptions options = const PrintJobOptions(),
     bool showOverlay = true,
+    bool fromOptionsSheet = false,
+    ValueChanged<PrintJobOptions>? onOptionsUpdated,
   }) async {
     final doc = selected;
     String? prepError;
@@ -729,47 +753,45 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
       return prepError ?? 'Unable to prepare document preview.';
     }
     if (doc == null || !mounted) return null;
-    final colors = Theme.of(context).colorScheme;
     final pageFormat =
         options.paperSize.pdfPageFormat(landscape: options.landscape);
+    List<ExcelSheetData>? spreadsheetSheets;
+    try {
+      spreadsheetSheets = DocumentService.extractSpreadsheetSheets(doc);
+    } catch (_) {
+      spreadsheetSheets = null;
+    }
 
     await AppRoute.push<void>(
       context,
-      Scaffold(
-        appBar: AppBar(
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                doc.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-              Text(
-                options.summary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        body: PdfPreview(
-          build: (PdfPageFormat format) async => prepared.bytes,
-          initialPageFormat: pageFormat,
-          canChangeOrientation: false,
-          canChangePageFormat: false,
-          allowPrinting: true,
-          allowSharing: true,
-          pdfFileName:
-              doc.name.endsWith('.pdf') ? doc.name : '${doc.name}.pdf',
-        ),
+      PrintPreviewScreen(
+        documentName: doc.name,
+        optionsSummary: options.summary,
+        pdfBytes: prepared.bytes,
+        pageFormat: pageFormat,
+        initialOptions: options,
+        spreadsheetSheets: spreadsheetSheets,
+        onRebuildPdf: (nextOptions) async {
+          final rebuilt = await _preparePdf(
+            options: nextOptions,
+            forPreview: true,
+            showOverlay: false,
+            onError: (msg) => throw FormatException(msg),
+          );
+          if (rebuilt == null) {
+            throw const FormatException('Unable to rebuild preview.');
+          }
+          return rebuilt;
+        },
+        onOptionsChanged: onOptionsUpdated,
+        onPrintWithNitroQ: (currentOptions) async {
+          onOptionsUpdated?.call(currentOptions);
+          if (!mounted) return;
+          Navigator.of(context).pop();
+          if (!fromOptionsSheet) {
+            _showPrintOptions(initialOptions: currentOptions);
+          }
+        },
       ),
     );
     return null;
@@ -857,7 +879,8 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
         device: device,
         pdfBytes: prepared.bytes,
         fileName: doc.name,
-        options: ippOptions,
+        options: options,
+        wireOptions: ippOptions,
         pageCount: prepared.pageCount,
       );
     } finally {
@@ -984,35 +1007,47 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
       return;
     }
 
-    final ranking = widget.controller.rankPrintersForDocument(
-      options: initialOptions ?? const PrintJobOptions(),
-    );
+    final syncNotifier = ValueNotifier<PrintJobOptions?>(null);
     AppModal.showGlassBottomSheet<void>(
       context: context,
-      builder: (_) => PrintOptionsSheet(
-        document: selected!,
-        printers: widget.controller.printers,
-        defaultPrinterId: widget.controller.defaultPrinterId,
-        initialOptions: initialOptions,
-        presets: widget.controller.presets,
-        printerHealth: widget.controller.printerHealth,
-        printerOnlineStatus: widget.controller.printerOnlineStatus,
-        recommendedPrinterId: ranking.recommendedId,
-        onSavePreset: widget.controller.savePreset,
-        onDeletePreset: widget.controller.deletePreset,
-        onPreview: (options) => _preview(options: options, showOverlay: false),
-        onSelectSystem: (options) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _systemPrint(options: options);
-          });
-        },
-        onSelectPrinter: (printer, options) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _printToDevice(printer, options: options);
-          });
+      builder: (_) => AnimatedBuilder(
+        animation: widget.controller,
+        builder: (_, __) {
+          final ranking = widget.controller.rankPrintersForDocument(
+            options: initialOptions ?? const PrintJobOptions(),
+          );
+          return PrintOptionsSheet(
+            document: selected!,
+            printers: widget.controller.printers,
+            defaultPrinterId: widget.controller.defaultPrinterId,
+            initialOptions: initialOptions,
+            presets: widget.controller.presets,
+            printerHealth: widget.controller.printerHealth,
+            printerOnlineStatus: widget.controller.printerOnlineStatus,
+            recommendedPrinterId: ranking.recommendedId,
+            onSavePreset: widget.controller.savePreset,
+            onDeletePreset: widget.controller.deletePreset,
+            externalOptionsSync: syncNotifier,
+            onPreview: (options) => _preview(
+              options: options,
+              showOverlay: false,
+              fromOptionsSheet: true,
+              onOptionsUpdated: (next) => syncNotifier.value = next,
+            ),
+            onSelectSystem: (options) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _systemPrint(options: options);
+              });
+            },
+            onSelectPrinter: (printer, options) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _printToDevice(printer, options: options);
+              });
+            },
+          );
         },
       ),
-    );
+    ).whenComplete(syncNotifier.dispose);
   }
 
   Future<void> _handleReprintJob(
@@ -1092,11 +1127,17 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
       subtitle: 'Sending "${record.fileName}" to ${targetPrinter.name}.',
     );
     try {
+      final wireOpts = (targetPrinter.isIpp &&
+              record.pageCount > 0 &&
+              (payload.options.landscape || !payload.options.isAllPages))
+          ? payload.options.copyWith(landscape: false, pageRange: '')
+          : null;
       updated = await jobQueue.submitJob(
         device: targetPrinter,
         pdfBytes: payload.pdfBytes,
         fileName: record.fileName,
         options: payload.options,
+        wireOptions: wireOpts,
         pageCount: record.pageCount,
       );
     } finally {
@@ -1197,6 +1238,12 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
             icon: health.hasCriticalFault
                 ? Icons.warning_amber_rounded
                 : Icons.check_circle_rounded,
+            iconWidget: MobileHostClayIcon(
+              kind: health.hasCriticalFault
+                  ? MobileHostIconKind.toastWarning
+                  : MobileHostIconKind.toastSuccess,
+              size: 26,
+            ),
             accentColor:
                 health.hasCriticalFault ? AppColors.warning : AppColors.success,
             content: SingleChildScrollView(
@@ -1272,7 +1319,12 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
                         borderRadius: BorderRadius.circular(13),
                       ),
                     ),
-                    icon: const Icon(Icons.print_rounded, size: 17),
+                    icon: const MobileButtonClayBadge(
+                      child: MobilePrinterClayIcon(
+                        kind: MobilePrinterIconKind.printerDeviceIpp,
+                        size: 14,
+                      ),
+                    ),
                     label: const FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
@@ -1325,6 +1377,14 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
                 : (health?.hasCriticalFault == true
                     ? Icons.warning_amber_rounded
                     : Icons.check_circle_rounded),
+            iconWidget: MobileHostClayIcon(
+              kind: !result.isReachable
+                  ? MobileHostIconKind.toastError
+                  : (health?.hasCriticalFault == true
+                      ? MobileHostIconKind.toastWarning
+                      : MobileHostIconKind.toastSuccess),
+              size: 26,
+            ),
             accentColor: !result.isReachable
                 ? AppColors.danger
                 : (health?.hasCriticalFault == true
@@ -1496,7 +1556,12 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
                           borderRadius: BorderRadius.circular(13),
                         ),
                       ),
-                      icon: const Icon(Icons.print_rounded, size: 17),
+                      icon: const MobileButtonClayBadge(
+                        child: MobilePrinterClayIcon(
+                          kind: MobilePrinterIconKind.printerDeviceWindows,
+                          size: 14,
+                        ),
+                      ),
                       label: const FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
@@ -1723,102 +1788,65 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
     return Stack(
       children: [
         Scaffold(
+          extendBody: true,
           appBar: AppBar(
-        toolbarHeight: 72,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
+            toolbarHeight: 68,
+            backgroundColor: Colors.transparent,
+            titleSpacing: 18,
+            title: Container(
               padding: isDark
-                  ? const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5)
+                  ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
                   : EdgeInsets.zero,
               decoration: isDark
                   ? BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.94),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                     )
                   : null,
               child: Image.asset(
                 'assets/logos/nitroq_logo_inside.png',
-                height: isDark ? 24 : 28,
+                height: isDark ? 24 : 30,
                 fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
                 semanticLabel: 'NitroQ',
                 errorBuilder: (_, __, ___) => const Text(
-                  'NitroQ v2.0',
+                  'NitroQ',
                   style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
                 ),
               ),
             ),
-            const SizedBox(height: 3),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1D2640) : const Color(0xFFEFF4FE),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'IPP • Wi-Fi • Windows SMB',
-                  style: TextStyle(
-                    fontSize: 10,
-                    letterSpacing: 0.2,
-                    fontWeight: FontWeight.w800,
-                    color: _brand,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            onPressed: _showNotifications,
-            tooltip: 'Notifications',
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF182030) : const Color(0xFFF1F4F9),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.notifications_none_rounded, size: 20),
-                ),
-                if (_hasAttentionAlert)
-                  Positioned(
-                    top: 2,
-                    right: 2,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: AppColors.warning,
-                        shape: BoxShape.circle,
-                      ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Tooltip(
+                  message: 'Notifications',
+                  child: _MobileCircleHeaderButton(
+                    isDark: isDark,
+                    onTap: _showNotifications,
+                    child: MobileHeaderClayIcon(
+                      kind: MobileHeaderIconKind.notifications,
+                      size: 24,
+                      hasAlert: _hasAttentionAlert,
                     ),
                   ),
-              ],
-            ),
-          ),
-          IconButton(
-            onPressed: () => _switchTab(3),
-            tooltip: 'Settings',
-            icon: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF182030) : const Color(0xFFF1F4F9),
-                shape: BoxShape.circle,
+                ),
               ),
-              child: const Icon(Icons.settings_outlined, size: 20),
-            ),
+              Padding(
+                padding: const EdgeInsets.only(right: 14),
+                child: Tooltip(
+                  message: 'Settings',
+                  child: _MobileCircleHeaderButton(
+                    isDark: isDark,
+                    onTap: () => _switchTab(3),
+                    child: const MobileHeaderClayIcon(
+                      kind: MobileHeaderIconKind.settings,
+                      size: 24,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
       body: SafeArea(
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 165),
@@ -1846,6 +1874,17 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
                   onPrintTestPage: _printTestPage,
                   onDeletePrinter: _deletePrinter,
                   onOpenSharedFiles: _openSharedFiles,
+                  onScanQr: _scanHostQrCode,
+                  onPauseJob: (record) async {
+                    final res = await jobQueue.pauseJob(record);
+                    _notice(res.message);
+                  },
+                  onResumeJob: (record) async {
+                    final res = await jobQueue.resumeJob(record);
+                    _notice(res.message);
+                  },
+                  onOpenLiveSheet: (jobId) =>
+                      _openLivePrintSheet(initialJobId: jobId),
                 ),
               1 => PrintersTab(
                   controller: widget.controller,
@@ -1907,40 +1946,30 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
           ),
         ),
       ),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LiveQueueMiniBar(
-            controller: widget.controller,
-            onTap: () => _openLivePrintSheet(),
-          ),
-          NavigationBar(
-            selectedIndex: tab,
-            onDestinationSelected: _switchTab,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded, color: _brand),
-                label: 'Home',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.print_outlined),
-                selectedIcon: Icon(Icons.print_rounded, color: _brand),
-                label: 'Printers',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.history_rounded),
-                selectedIcon: Icon(Icons.history_toggle_off_rounded, color: _brand),
-                label: 'History',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.tune_rounded),
-                selectedIcon: Icon(Icons.tune_rounded, color: _brand),
-                label: 'Settings',
-              ),
-            ],
-          ),
-        ],
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LiveQueueMiniBar(
+              controller: widget.controller,
+              onTap: () => _openLivePrintSheet(),
+            ),
+            _NitroFloatingBottomNav(
+              selectedIndex: tab,
+              isDark: isDark,
+              onSelectTab: _switchTab,
+              onCenterAddTap: () {
+                if (busy) return;
+                if (selected != null) {
+                  _showPrintOptions();
+                } else {
+                  _pickFile();
+                }
+              },
+            ),
+          ],
+        ),
       ),
     ),
         PrintingProgressOverlay(
@@ -1980,16 +2009,37 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
             children: [
               Row(
                 children: [
-                  HeroIconBadge(
-                    icon: Icons.notifications_active_rounded,
-                    size: 42,
-                    color: _hasAttentionAlert ? AppColors.warning : _brand,
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx).brightness == Brightness.dark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : const Color(0xFFE7EEFC).withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: AppColors.cardBorder(
+                          Theme.of(ctx).brightness == Brightness.dark,
+                        ),
+                        width: 0.85,
+                      ),
+                    ),
+                    child: const Center(
+                      child: MobileHostClayIcon(
+                        kind: MobileHostIconKind.notificationBell,
+                        size: 28,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Text(
                       'System & Printer Status',
-                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 17,
+                        letterSpacing: -0.2,
+                      ),
                     ),
                   ),
                   if (alerts.isNotEmpty)
@@ -2006,31 +2056,41 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
               if (printerFaults.isNotEmpty) ...[
                 for (final entry in printerFaults) ...[
                   _notificationTile(
-                    icon: Icons.warning_amber_rounded,
-                    iconColor: entry.health.hasCriticalFault
+                    ctx,
+                    iconWidget: MobileHostClayIcon(
+                      kind: entry.health.hasCriticalFault
+                          ? MobileHostIconKind.toastError
+                          : MobileHostIconKind.toastWarning,
+                      size: 26,
+                    ),
+                    accentColor: entry.health.hasCriticalFault
                         ? AppColors.danger
                         : AppColors.warning,
                     title: entry.printer.name,
                     subtitle: entry.health.primaryAlertMessage ??
                         entry.health.statusLabel,
-                    time: 'Printer Alert',
+                    badge: 'Alert',
                     colors: colors,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 9),
                 ],
               ],
               if (alerts.isNotEmpty) ...[
                 for (final alert in alerts) ...[
                   _notificationTile(
-                    icon: switch (alert.severity) {
-                      JobAlertSeverity.success => alert.confirmedPrinted
-                          ? Icons.verified_rounded
-                          : Icons.check_circle_rounded,
-                      JobAlertSeverity.warning => Icons.pause_circle_rounded,
-                      JobAlertSeverity.error => Icons.error_outline_rounded,
-                      JobAlertSeverity.info => Icons.print_rounded,
-                    },
-                    iconColor: switch (alert.severity) {
+                    ctx,
+                    iconWidget: MobileHostClayIcon(
+                      kind: switch (alert.severity) {
+                        JobAlertSeverity.success =>
+                          MobileHostIconKind.toastSuccess,
+                        JobAlertSeverity.warning =>
+                          MobileHostIconKind.toastWarning,
+                        JobAlertSeverity.error => MobileHostIconKind.toastError,
+                        JobAlertSeverity.info => MobileHostIconKind.toastInfo,
+                      },
+                      size: 26,
+                    ),
+                    accentColor: switch (alert.severity) {
                       JobAlertSeverity.success => AppColors.success,
                       JobAlertSeverity.warning => AppColors.warning,
                       JobAlertSeverity.error => AppColors.danger,
@@ -2038,46 +2098,55 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
                     },
                     title: alert.title,
                     subtitle: alert.body,
-                    time: _formatDate(alert.timestamp),
+                    badge: _formatDate(alert.timestamp),
                     colors: colors,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 9),
                 ],
               ],
               _notificationTile(
-                icon: printers.isNotEmpty
-                    ? Icons.print_rounded
-                    : Icons.add_circle_outline_rounded,
-                iconColor: printers.isNotEmpty ? AppColors.success : _brand,
+                ctx,
+                iconWidget: MobilePrinterClayIcon(
+                  kind: MobilePrinterIconKind.printerDeviceIpp,
+                  size: 26,
+                  online: printers.isNotEmpty,
+                ),
+                accentColor: printers.isNotEmpty ? AppColors.success : _brand,
                 title: printers.isNotEmpty
                     ? '${printers.length} Saved Printer${printers.length == 1 ? '' : 's'} Ready'
                     : 'No Saved Printers Yet',
                 subtitle: defaultPrinter != null
                     ? 'Default printer: ${defaultPrinter.name}'
-                    : 'Scan a PC QR code or Wi-Fi network to add a printer.',
-                time: printers.isNotEmpty ? 'Ready' : 'Setup',
+                    : 'Scan QR or Wi-Fi to add',
+                badge: printers.isNotEmpty ? 'Ready' : 'Setup',
                 colors: colors,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 9),
               _notificationTile(
-                icon: authIssues.isNotEmpty || errorHosts.isNotEmpty
-                    ? Icons.warning_amber_rounded
-                    : Icons.desktop_windows_rounded,
-                iconColor: authIssues.isNotEmpty || errorHosts.isNotEmpty
+                ctx,
+                iconWidget: MobileHostClayIcon(
+                  kind: authIssues.isNotEmpty || errorHosts.isNotEmpty
+                      ? MobileHostIconKind.pcPending
+                      : (hosts.isNotEmpty
+                          ? MobileHostIconKind.pcOnline
+                          : MobileHostIconKind.pcOffline),
+                  size: 26,
+                ),
+                accentColor: authIssues.isNotEmpty || errorHosts.isNotEmpty
                     ? AppColors.warning
                     : (hosts.isNotEmpty ? AppColors.windowsBlue : colors.outline),
                 title: hosts.isEmpty
                     ? 'No Windows Host Paired'
                     : '${hosts.length} Paired Windows PC${hosts.length == 1 ? '' : 's'}',
                 subtitle: authIssues.isNotEmpty
-                    ? '${authIssues.first.name} needs re-pairing.'
+                    ? '${authIssues.first.name} needs pairing'
                     : (errorHosts.isNotEmpty
-                        ? '${errorHosts.first.name} unreachable on last check.'
+                        ? '${errorHosts.first.name} offline'
                         : (hosts.isEmpty
-                            ? 'Pair a Windows PC via QR or 8-digit PIN.'
-                            : '$onlineHosts online • TLS pinned')),
-                time: authIssues.isNotEmpty
-                    ? 'Action needed'
+                            ? 'Pair via QR or PIN'
+                            : '$onlineHosts online • TLS')),
+                badge: authIssues.isNotEmpty
+                    ? 'Action'
                     : (hosts.isEmpty ? 'Optional' : '$onlineHosts online'),
                 colors: colors,
               ),
@@ -2085,36 +2154,104 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: OutlinedButton(
                       onPressed: () {
                         Navigator.pop(ctx);
                         _openPrintHosts();
                       },
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                        ),
+                        minimumSize: const Size(0, 46),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: const StadiumBorder(),
                       ),
-                      icon: const Icon(Icons.dns_rounded, size: 17),
-                      label: const Text('Print Hosts'),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const MobilePrinterClayIcon(
+                            kind: MobilePrinterIconKind.hosts,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 7),
+                          const Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Print Hosts',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _scanHostQrCode();
-                      },
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
+                    child: Container(
+                      height: 46,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF0D56DF), Color(0xFF003EB8)],
+                        ),
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                const Color(0xFF0040C0).withValues(alpha: 0.22),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _scanHostQrCode();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Center(
+                                    child: MobileAnimated3dQrIcon(size: 20),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Flexible(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      'Scan QR',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
-                      label: const Text('Scan QR'),
                     ),
                   ),
                 ],
@@ -2126,43 +2263,84 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget _notificationTile({
-    required IconData icon,
-    required Color iconColor,
+  Widget _notificationTile(
+    BuildContext context, {
+    required Widget iconWidget,
+    required Color accentColor,
     required String title,
     required String subtitle,
-    required String time,
+    required String badge,
     required ColorScheme colors,
   }) {
-    return AppGlassTile(
-      padding: const EdgeInsets.all(12),
-      borderRadius: 14,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF212B49), Color(0xFF19223B)]
+              : const [Color(0xFFF7F9FF), Color(0xFFEEF2FB)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppColors.cardBorder(isDark),
+          width: 0.9,
+        ),
+        boxShadow: AppColors.subtleShadows(isDark),
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Icon(icon, color: iconColor, size: 19),
-          const SizedBox(width: 10),
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : const Color(0xFFE7EEFC).withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: AppColors.cardBorder(isDark),
+                width: 0.8,
+              ),
+            ),
+            child: Center(child: iconWidget),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
                       child: Text(
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(time, style: TextStyle(fontSize: 10.5, color: colors.onSurfaceVariant)),
+                    ShadBadge(label: badge, accent: accentColor),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(subtitle, style: TextStyle(fontSize: 11.5, color: colors.onSurfaceVariant, height: 1.3)),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: colors.onSurfaceVariant,
+                    height: 1.3,
+                  ),
+                ),
               ],
             ),
           ),
@@ -2175,5 +2353,309 @@ class _PrintShellState extends State<PrintShell> with WidgetsBindingObserver {
     String p(int n) => n.toString().padLeft(2, '0');
     return '${p(date.day)}/${p(date.month)}/${date.year}  ${p(date.hour)}:${p(date.minute)}';
   }
+}
 
+class _MobileCircleHeaderButton extends StatelessWidget {
+  const _MobileCircleHeaderButton({
+    required this.isDark,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool isDark;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TappableScale(
+      scale: 0.92,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? const [Color(0xFF212842), Color(0xFF1B2138)]
+                : const [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
+          ),
+          border: Border.all(
+            color: AppColors.cardBorder(isDark),
+            width: 0.9,
+          ),
+          boxShadow: AppColors.subtleShadows(isDark),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Center(child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NitroFloatingBottomNav extends StatelessWidget {
+  const _NitroFloatingBottomNav({
+    required this.selectedIndex,
+    required this.isDark,
+    required this.onSelectTab,
+    required this.onCenterAddTap,
+  });
+
+  final int selectedIndex;
+  final bool isDark;
+  final ValueChanged<int> onSelectTab;
+  final VoidCallback onCenterAddTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenW = MediaQuery.sizeOf(context).width;
+    final compact = screenW < 360;
+    final barHeight = compact ? 64.0 : 70.0;
+    final fabSize = compact ? 54.0 : 62.0;
+    final gapWidth = compact ? 56.0 : 68.0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        compact ? 10 : 16,
+        4,
+        compact ? 10 : 16,
+        12,
+      ),
+      child: Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              Container(
+                height: barHeight,
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 4 : 6,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: isDark
+                        ? const [Color(0xFF1E2744), Color(0xFF151C33)]
+                        : const [Color(0xFFF9FAFE), Color(0xFFF1F4FC)],
+                  ),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.white.withValues(alpha: 0.96),
+                    width: 1.0,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (isDark
+                              ? const Color(0xFF040712)
+                              : const Color(0xFF7B88B8))
+                          .withValues(alpha: isDark ? 0.42 : 0.16),
+                      blurRadius: 18,
+                      offset: const Offset(0, 7),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _FloatingNavItem(
+                        key: const Key('nav_tab_0'),
+                        kind: MobileNavIconKind.home,
+                        label: 'Home',
+                        selected: selectedIndex == 0,
+                        isDark: isDark,
+                        compact: compact,
+                        onTap: () => onSelectTab(0),
+                      ),
+                    ),
+                    Expanded(
+                      child: _FloatingNavItem(
+                        key: const Key('nav_tab_1'),
+                        kind: MobileNavIconKind.printers,
+                        label: 'Printers',
+                        selected: selectedIndex == 1,
+                        isDark: isDark,
+                        compact: compact,
+                        onTap: () => onSelectTab(1),
+                      ),
+                    ),
+                    SizedBox(width: gapWidth),
+                    Expanded(
+                      child: _FloatingNavItem(
+                        key: const Key('nav_tab_2'),
+                        kind: MobileNavIconKind.history,
+                        label: 'History',
+                        selected: selectedIndex == 2,
+                        isDark: isDark,
+                        compact: compact,
+                        onTap: () => onSelectTab(2),
+                      ),
+                    ),
+                    Expanded(
+                      child: _FloatingNavItem(
+                        key: const Key('nav_tab_3'),
+                        kind: MobileNavIconKind.settings,
+                        label: 'Settings',
+                        selected: selectedIndex == 3,
+                        isDark: isDark,
+                        compact: compact,
+                        onTap: () => onSelectTab(3),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TappableScale(
+                scale: 0.92,
+                child: Tooltip(
+                  message: 'Quick Print',
+                  child: Container(
+                    width: fabSize,
+                    height: fabSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.bottomLeft,
+                        end: Alignment.topRight,
+                        colors: [
+                          Color(0xFF3E7BFF),
+                          Color(0xFF1442FF),
+                          Color(0xFF0632DF),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                        width: 0.9,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF1445FF)
+                              .withValues(alpha: isDark ? 0.24 : 0.16),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: onCenterAddTap,
+                        child: Icon(
+                          Icons.add,
+                          color: Colors.white,
+                          size: compact ? 27 : 30,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingNavItem extends StatelessWidget {
+  const _FloatingNavItem({
+    super.key,
+    required this.kind,
+    required this.label,
+    required this.selected,
+    required this.isDark,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final MobileNavIconKind kind;
+  final String label;
+  final bool selected;
+  final bool isDark;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelColor = selected
+        ? (isDark ? Colors.white : const Color(0xFF0B2E9E))
+        : (isDark ? const Color(0xFF98A6CE) : const Color(0xFF475272));
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          height: double.infinity,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6),
+          decoration: BoxDecoration(
+            gradient: selected
+                ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isDark
+                        ? const [Color(0xFF283A72), Color(0xFF1D2B57)]
+                        : const [Color(0xFFE6EEFF), Color(0xFFD6E4FF)],
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(999),
+            border: selected
+                ? Border.all(
+                    color: (isDark
+                            ? AppColors.brandSky
+                            : const Color(0xFF1E4EEB))
+                        .withValues(alpha: isDark ? 0.34 : 0.18),
+                    width: 0.9,
+                  )
+                : null,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              MobileNavClayIcon(
+                kind: kind,
+                size: compact ? 22 : 24,
+                selected: selected,
+              ),
+              const SizedBox(height: 2.5),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: compact ? 10.5 : 11.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                    color: labelColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

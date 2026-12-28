@@ -65,22 +65,23 @@ void main() {
     await tester.tap(find.text('Letter'));
     await tester.pumpAndSettle();
 
+    // Default printer is pre-selected in the bottom dropdown
+    expect(find.text('HP LaserJet Pro M12a'), findsOneWidget);
+
     // Enable Custom range and test invalid validation first
     await tester.tap(find.text('Custom range'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '5-2');
-    await tester.ensureVisible(find.text('HP LaserJet Pro M12a'));
-    await tester.tap(find.text('HP LaserJet Pro M12a'));
+    await tester.tap(find.text('Print Now'));
     await tester.pumpAndSettle();
 
     expect(find.text('Enter pages like 1-3, 5'), findsOneWidget);
     expect(chosenPrinter, isNull);
 
-    // Fix range to valid and submit
+    // Fix range to valid and submit via fixed Print Now pill button
     await tester.enterText(find.byType(TextField), '1-2, 4');
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('HP LaserJet Pro M12a'));
-    await tester.tap(find.text('HP LaserJet Pro M12a'));
+    await tester.tap(find.text('Print Now'));
     await tester.pumpAndSettle();
 
     expect(chosenPrinter?.name, 'HP LaserJet Pro M12a');
@@ -156,8 +157,12 @@ void main() {
 
     await tester.tap(find.text('4 / page'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Android print service'));
+    // Switch printer dropdown from default printer to Android print service, then tap Print Now
+    await tester.tap(find.text('HP LaserJet Pro M12a'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Android print service'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Print Now'));
     await tester.pumpAndSettle();
 
     expect(chosen?.photosPerPage, 4);

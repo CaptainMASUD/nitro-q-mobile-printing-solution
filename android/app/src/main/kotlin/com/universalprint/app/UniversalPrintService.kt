@@ -198,7 +198,22 @@ class UniversalPrintService : PrintService() {
 private class UniversalDiscoverySession(
     private val service: UniversalPrintService,
 ) : PrinterDiscoverySession() {
+    private var prefsListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+
     override fun onStartPrinterDiscovery(priorityList: MutableList<PrinterId>) {
+        if (prefsListener == null) {
+            val prefs = service.applicationContext.getSharedPreferences(
+                ShareBridge.PREFS_PRINTERS,
+                Context.MODE_PRIVATE
+            )
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == ShareBridge.KEY_PRINTERS_JSON) {
+                    Handler(Looper.getMainLooper()).post { publishPrinters() }
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            prefsListener = listener
+        }
         publishPrinters()
     }
 
@@ -214,10 +229,19 @@ private class UniversalDiscoverySession(
 
     override fun onStopPrinterStateTracking(printerId: PrinterId) {}
 
-    override fun onDestroy() {}
+    override fun onDestroy() {
+        val listener = prefsListener ?: return
+        prefsListener = null
+        try {
+            service.applicationContext
+                .getSharedPreferences(ShareBridge.PREFS_PRINTERS, Context.MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(listener)
+        } catch (_: Exception) {
+        }
+    }
 
     private fun publishPrinters() {
-        val saved = ShareBridge.loadSyncedPrinters(service)
+        val saved = ShareBridge.loadSyncedPrinters(service).sortedByDescending { it.isDefault }
         val built = mutableListOf<PrinterInfo>()
 
         for (spec in saved) {
@@ -251,12 +275,11 @@ private class UniversalDiscoverySession(
                 capsBuilder.setDuplexModes(duplexMask, PrintAttributes.DUPLEX_MODE_NONE)
             }
 
-            val status = if (spec.isOnline) {
-                PrinterInfo.STATUS_IDLE
-            } else {
-                PrinterInfo.STATUS_UNAVAILABLE
-            }
+            // Keep saved paired printers selectable as STATUS_IDLE so Android/Chrome
+            // does not hide temporarily offline printers in collapsed OEM menus.
             val desc = buildString {
+                if (spec.isDefault) append("Default • ")
+                if (!spec.isOnline) append("Offline • ")
                 append(if (spec.type == "ipp") "Wi-Fi IPP" else "Windows Host")
                 if (spec.host.isNotEmpty()) {
                     append(" • ")
@@ -264,7 +287,7 @@ private class UniversalDiscoverySession(
                 }
             }
             built.add(
-                PrinterInfo.Builder(pid, spec.name, status)
+                PrinterInfo.Builder(pid, spec.name, PrinterInfo.STATUS_IDLE)
                     .setDescription(desc)
                     .setCapabilities(capsBuilder.build())
                     .build()

@@ -33,6 +33,8 @@ flutter:
 
   assets:
     - assets/logos/
+    - assets/icons_3d/
+    - assets/illustrations/
 
   fonts:
     - family: PlusJakartaSans

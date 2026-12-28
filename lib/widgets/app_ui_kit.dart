@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import 'app_glass_popup.dart';
 import 'app_loaders.dart';
+import 'nitro_mobile_artwork.dart';
 
 /// Unified section header used consistently across tabs and settings forms.
 class SectionHeader extends StatelessWidget {
@@ -73,14 +74,81 @@ class AppSurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).colorScheme;
+    final hasNeu = Theme.of(context).brightness == Brightness.light
+        ? (colors.surface == const Color(0xFFEEF0FA) ||
+            colors.surface == const Color(0xFFEEF0FC))
+        : colors.surface == const Color(0xFF1B2138);
+
+    if (hasNeu) {
+      final radius = borderRadius < 24 ? 26.0 : borderRadius;
+      return Container(
+        margin: margin,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: borderColor ??
+                (isDark
+                    ? Colors.white.withValues(alpha: 0.065)
+                    : Colors.white.withValues(alpha: 0.80)),
+            width: 0.9,
+          ),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? const [
+                    Color(0xFF212842),
+                    Color(0xFF1B2138),
+                  ]
+                : const [
+                    Color(0xFFF6F7FE),
+                    Color(0xFFEEF0FA),
+                  ],
+          ),
+          boxShadow: isDark
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF040712).withValues(alpha: 0.32),
+                    blurRadius: 14,
+                    offset: const Offset(4, 6),
+                  ),
+                ]
+              : [
+                  BoxShadow(
+                    color: const Color(0xFF737DAF).withValues(alpha: 0.19),
+                    blurRadius: 18,
+                    offset: const Offset(7, 9),
+                  ),
+                  BoxShadow(
+                    color: const Color(0xFF737DAF).withValues(alpha: 0.07),
+                    blurRadius: 6,
+                    offset: const Offset(2, 3),
+                  ),
+                ],
+        ),
+        child: child,
+      );
+    }
+
     return Container(
       margin: margin,
       padding: padding,
       decoration: BoxDecoration(
         color: AppColors.cardFill(isDark),
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: BorderRadius.circular(borderRadius < 22 ? 22 : borderRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF212842), Color(0xFF1B2138)]
+              : const [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
+        ),
         border: Border.all(
           color: borderColor ?? AppColors.cardBorder(isDark),
+          width: 0.9,
         ),
         boxShadow: AppColors.subtleShadows(isDark),
       ),
@@ -96,38 +164,57 @@ class BrandedAppBarTitle extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.iconWidget,
     this.gradient = const [AppColors.brand, AppColors.brandSky],
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
+  final Widget? iconWidget;
   final List<Color> gradient;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       children: [
-        Container(
-          padding: const EdgeInsets.all(8.5),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: gradient,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color: gradient.first.withValues(alpha: 0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
+        iconWidget != null
+            ? Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.06)
+                      : const Color(0xFFE7EEFC).withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: AppColors.cardBorder(isDark),
+                    width: 0.85,
+                  ),
+                ),
+                child: Center(child: iconWidget!),
+              )
+            : Container(
+                padding: const EdgeInsets.all(8.5),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: gradient,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: gradient.first.withValues(alpha: 0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Icon(icon, color: Colors.white, size: 19),
               ),
-            ],
-          ),
-          child: Icon(icon, color: Colors.white, size: 19),
-        ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -277,6 +364,7 @@ class HeroEmptyState extends StatelessWidget {
     this.color = AppColors.brand,
     this.badgeIcon,
     this.badgeColor,
+    this.heroWidget,
     this.action,
   });
 
@@ -286,6 +374,7 @@ class HeroEmptyState extends StatelessWidget {
   final Color color;
   final IconData? badgeIcon;
   final Color? badgeColor;
+  final Widget? heroWidget;
   final Widget? action;
 
   @override
@@ -295,13 +384,14 @@ class HeroEmptyState extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 30),
       child: Column(
         children: [
-          HeroIconBadge(
-            icon: icon,
-            size: 96,
-            color: color,
-            badgeIcon: badgeIcon,
-            badgeColor: badgeColor,
-          ),
+          heroWidget ??
+              HeroIconBadge(
+                icon: icon,
+                size: 96,
+                color: color,
+                badgeIcon: badgeIcon,
+                badgeColor: badgeColor,
+              ),
           const SizedBox(height: 16),
           Text(
             title,
@@ -396,4 +486,91 @@ class PrintingProgressOverlay extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows a clean soft-neumorphic status toast with a 3D illustrative icon.
+void showNitroToast(BuildContext context, String message) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final colors = Theme.of(context).colorScheme;
+  final msgLower = message.toLowerCase();
+
+  final (MobileHostIconKind kind, Color accent) = () {
+    if (msgLower.contains('success') ||
+        msgLower.contains('accepted') ||
+        msgLower.contains('verified') ||
+        msgLower.contains('online') ||
+        msgLower.contains('saved') ||
+        msgLower.contains('paired') ||
+        msgLower.contains('added') ||
+        msgLower.contains('updated')) {
+      return (MobileHostIconKind.toastSuccess, AppColors.success);
+    }
+    if (msgLower.contains('unverified') ||
+        msgLower.contains('time') ||
+        msgLower.contains('wait') ||
+        msgLower.contains('warning') ||
+        msgLower.contains('scanning') ||
+        msgLower.contains('checking')) {
+      return (MobileHostIconKind.toastWarning, AppColors.warning);
+    }
+    if (msgLower.contains('fail') ||
+        msgLower.contains('error') ||
+        msgLower.contains('refused') ||
+        msgLower.contains('denied') ||
+        msgLower.contains('unreachable') ||
+        msgLower.contains('offline') ||
+        msgLower.contains('removed')) {
+      return (MobileHostIconKind.toastError, AppColors.danger);
+    }
+    return (MobileHostIconKind.toastInfo, AppColors.brand);
+  }();
+
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      behavior: SnackBarBehavior.floating,
+      elevation: 0,
+      backgroundColor: Colors.transparent,
+      padding: EdgeInsets.zero,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+      duration: const Duration(seconds: 4),
+      content: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? const [Color(0xFF212B49), Color(0xFF19223B)]
+                : const [Color(0xFFF7F9FF), Color(0xFFEEF2FB)],
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: accent.withValues(alpha: isDark ? 0.45 : 0.35),
+            width: 1.1,
+          ),
+          boxShadow: AppColors.subtleShadows(isDark),
+        ),
+        child: Row(
+          children: [
+            MobileHostClayIcon(kind: kind, size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: colors.onSurface,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  height: 1.3,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

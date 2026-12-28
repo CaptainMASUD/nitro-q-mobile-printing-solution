@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../services/app_update_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_friendly_error.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/app_update_dialog.dart';
 import 'bridge/host_bridge.dart';
 import 'models/host_models.dart';
+import 'theme/nitro_neumorphic.dart';
 import 'views/dashboard_view.dart';
 import 'views/jobs_view.dart';
 import 'views/network_view.dart';
@@ -13,7 +17,9 @@ import 'views/printers_view.dart';
 import 'views/security_view.dart';
 import 'views/settings_view.dart';
 import 'views/shares_view.dart';
-import 'widgets/host_ui_widgets.dart';
+import 'widgets/host_connect_printer_dialog.dart';
+import 'widgets/host_print_dialog.dart';
+import 'widgets/nitro_3d_icons.dart';
 
 class NitroQDesktopHostApp extends StatefulWidget {
   const NitroQDesktopHostApp({super.key, this.bridge});
@@ -41,10 +47,10 @@ class _NitroQDesktopHostAppState extends State<NitroQDesktopHostApp> {
       builder: (context, isDark, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: 'NitroQ — Windows Host & Agent Manager',
+          title: 'NitroQ — Desktop Print Host',
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
+          theme: NitroNeuTheme.light(),
+          darkTheme: NitroNeuTheme.dark(),
           home: DesktopHostShell(
             bridge: _bridge,
             onDarkModeSynced: (v) {
@@ -81,17 +87,25 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
   bool _loading = true;
   bool _refreshing = false;
   bool _serviceBusy = false;
+  bool _printDialogOpen = false;
+  bool _dragHovering = false;
+  final AppUpdateService _updateService = AppUpdateService();
   Timer? _pollTimer;
+  Timer? _updateCheckTimer;
+  StreamSubscription<bool>? _dragSub;
+  StreamSubscription<({String fileName, int sizeBytes, Uint8List bytes})>?
+      _dropSub;
+  StreamSubscription<String>? _dropErrSub;
 
   static const _navItems = [
-    (Icons.dashboard_rounded, 'Dashboard'),
-    (Icons.print_rounded, 'Printers'),
-    (Icons.folder_shared_rounded, 'Shared Folders'),
-    (Icons.qr_code_2_rounded, 'Device Pairing'),
-    (Icons.receipt_long_rounded, 'Jobs & History'),
-    (Icons.lan_rounded, 'Network Info'),
-    (Icons.settings_rounded, 'Settings'),
-    (Icons.verified_user_rounded, 'Security & Access'),
+    (NitroIconKind.dashboard, 'Dashboard'),
+    (NitroIconKind.printers, 'Printers'),
+    (NitroIconKind.sharedFolders, 'Shared Folders'),
+    (NitroIconKind.connectPhone, 'Connect Phone'),
+    (NitroIconKind.printQueueSheet, 'Print Queue'),
+    (NitroIconKind.wifi, 'Wi-Fi & Security'),
+    (NitroIconKind.settingsSlate, 'Settings'),
+    (NitroIconKind.security, 'Security & Access'),
   ];
 
   @override
@@ -102,11 +116,67 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
       const Duration(seconds: 5),
       (_) => _loadSnapshot(silent: true),
     );
+    _dragSub = widget.bridge.combinedDragActiveStream.listen((active) {
+      if (!mounted || _printDialogOpen) return;
+      if (_dragHovering != active) {
+        setState(() => _dragHovering = active);
+      }
+    });
+    _dropSub = widget.bridge.droppedFileStream.listen((drop) {
+      if (!mounted) return;
+      setState(() => _dragHovering = false);
+      if (!_printDialogOpen) {
+        _openPrintDialog(
+          fileName: drop.fileName,
+          bytes: drop.bytes,
+          sizeBytes: drop.sizeBytes,
+        );
+      }
+    });
+    _dropErrSub = widget.bridge.dropErrorStream.listen((msg) {
+      if (!mounted || _printDialogOpen) return;
+      setState(() => _dragHovering = false);
+      _toast(msg, isError: true);
+    });
+    if (widget.bridge.isAttached) {
+      _updateCheckTimer = Timer(
+        const Duration(milliseconds: 1100),
+        () => unawaited(_checkDesktopUpdatesAndWhatsNew()),
+      );
+    }
+  }
+
+  Future<void> _checkDesktopUpdatesAndWhatsNew() async {
+    if (!widget.bridge.isAttached || !mounted) return;
+
+    final whatsNew = await _updateService.getPendingWhatsNew(isDesktop: true);
+    if (whatsNew != null && mounted) {
+      await showWhatsNewDialog(context, payload: whatsNew, isDesktop: true);
+      await _updateService.markWhatsNewSeen();
+      return;
+    }
+
+    final remote = await _updateService.checkForUpdate();
+    if (remote != null && mounted) {
+      await showUpdateAvailableDialog(
+        context,
+        release: remote,
+        isDesktop: true,
+        onLater: () => unawaited(_updateService.dismissRemoteVersion(remote)),
+        onDownloadRequested: (_) => _toast(
+          'Installer link copied. Open it in your browser to update NitroQ Host to v${remote.version}.',
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _updateCheckTimer?.cancel();
+    _dragSub?.cancel();
+    _dropSub?.cancel();
+    _dropErrSub?.cancel();
     super.dispose();
   }
 
@@ -141,6 +211,36 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
     }
   }
 
+  Future<void> _openPrintDialog({
+    String? printerName,
+    String? filePath,
+    String? fileName,
+    Uint8List? bytes,
+    int sizeBytes = 0,
+  }) async {
+    final snap = _snapshot;
+    if (snap == null) return;
+    _printDialogOpen = true;
+    try {
+      final res = await showHostPrintSetupDialog(
+        context,
+        bridge: widget.bridge,
+        printers: snap.printers,
+        initialPrinterName: printerName,
+        initialFilePath: filePath,
+        initialFileName: fileName,
+        initialBytes: bytes,
+        initialSizeBytes: sizeBytes,
+      );
+      if (res == null || !mounted) return;
+      await _loadSnapshot(silent: true);
+      _toast(res.message);
+    } finally {
+      _printDialogOpen = false;
+      _dragHovering = false;
+    }
+  }
+
   String _formatHostError(Object error) {
     if (error is HostBridgeException) return error.message;
     return UserFriendlyMessage.formatError(error.toString());
@@ -148,34 +248,57 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
 
   void _toast(String message, {bool isError = false}) {
     if (!mounted) return;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isError ? NitroNeuColors.danger : NitroNeuColors.success;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final toastWidth = (screenW - 48).clamp(260.0, 520.0);
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          backgroundColor:
-              isError ? AppColors.danger : const Color(0xFF0F172A),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          content: Row(
-            children: [
-              Icon(
-                isError ? Icons.error_outline_rounded : Icons.check_circle_rounded,
-                color: Colors.white,
-                size: 18,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  message,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          width: toastWidth,
+          padding: EdgeInsets.zero,
+          duration: Duration(seconds: isError ? 4 : 3),
+          content: NitroNeuCard(
+            borderRadius: 999,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent.withValues(alpha: isDark ? 0.22 : 0.14),
+                  ),
+                  child: Icon(
+                    isError
+                        ? Icons.error_outline_rounded
+                        : Icons.check_rounded,
+                    color: accent,
+                    size: 17,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    message,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: NitroNeuColors.textPrimary(isDark),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -217,13 +340,36 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Image.asset(
-                'assets/logos/nitroq_logo_inside.png',
-                height: 54,
-                fit: BoxFit.contain,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: Image.asset(
+                  'assets/logos/nitroq_logo_starting.png',
+                  width: 92,
+                  height: 92,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: isDark
+                    ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+                    : EdgeInsets.zero,
+                decoration: isDark
+                    ? BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(12),
+                      )
+                    : null,
+                child: Image.asset(
+                  'assets/logos/nitroq_logo_inside.png',
+                  height: 28,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'NitroQ',
+                ),
               ),
               const SizedBox(height: 18),
-              const PrinterPulseLoader(size: 62),
+              const PrinterPulseLoader(size: 56),
               const SizedBox(height: 12),
               Text(
                 'Starting NitroQ...',
@@ -250,6 +396,26 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Container(
+                      padding: isDark
+                          ? const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            )
+                          : EdgeInsets.zero,
+                      decoration: isDark
+                          ? BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.94),
+                              borderRadius: BorderRadius.circular(10),
+                            )
+                          : null,
+                      child: Image.asset(
+                        'assets/logos/nitroq_logo_inside.png',
+                        height: 26,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     const Icon(Icons.error_outline_rounded,
                         size: 44, color: AppColors.danger),
                     const SizedBox(height: 12),
@@ -281,352 +447,216 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compactSidebar = constraints.maxWidth < 940;
-        final sidebarWidth = compactSidebar ? 84.0 : 244.0;
+        final compactHeight = constraints.maxHeight < 680;
+        final activeJobs = snap.jobs.where((j) => j.isActive).length;
+        final anyPrinterReady = snap.printers.any((p) => p.isOnline);
 
         return Scaffold(
-          body: Row(
+          body: Stack(
             children: [
-              // Left Navigation Sidebar
-              Container(
-                width: sidebarWidth,
+              DecoratedBox(
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkNav : Colors.white,
-                  border: Border(
-                    right: BorderSide(color: AppColors.cardBorder(isDark)),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isDark
+                        ? const [NitroNeuColors.darkBg, NitroNeuColors.darkBgBottom]
+                        : const [
+                            NitroNeuColors.lightBg,
+                            NitroNeuColors.lightBgBottom,
+                          ],
                   ),
                 ),
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        compactSidebar ? 12 : 18,
-                        20,
-                        compactSidebar ? 12 : 18,
-                        14,
+                child: Row(
+              children: [
+                // Floating Vertical Neumorphic Sidebar (~86px reference silhouette)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    compactHeight ? 12 : 22,
+                    0,
+                    compactHeight ? 12 : 22,
+                  ),
+                  child: SizedBox(
+                    width: 86,
+                    child: NitroNeuCard(
+                      borderRadius: 32,
+                      padding: EdgeInsets.symmetric(
+                        vertical: compactHeight ? 12 : 20,
                       ),
-                      child: compactSidebar
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.asset(
-                                'assets/logos/nitroq_logo_starting.png',
-                                height: 38,
-                                fit: BoxFit.contain,
+                      child: LayoutBuilder(
+                        builder: (context, sidebarBox) {
+                          return SingleChildScrollView(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: sidebarBox.maxHeight,
                               ),
-                            )
-                          : Row(
-                              children: [
-                                Expanded(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 7),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? Colors.white.withValues(alpha: 0.94)
-                                          : AppColors.lightInputFill,
-                                      borderRadius: BorderRadius.circular(13),
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
+                                children: List.generate(_navItems.length, (idx) {
+                                  final item = _navItems[idx];
+                                  final active = _selectedIndex == idx;
+                                  final busy = (item.$1 ==
+                                              NitroIconKind.printQueueSheet ||
+                                          item.$1 == NitroIconKind.printers) &&
+                                      activeJobs > 0;
+                                  final online = item.$1 == NitroIconKind.wifi
+                                      ? snap.isAgentResponding
+                                      : (item.$1 == NitroIconKind.printers
+                                          ? anyPrinterReady
+                                          : true);
+                                  return Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      vertical: compactHeight ? 3 : 4,
                                     ),
-                                    child: Image.asset(
-                                      'assets/logos/nitroq_logo_inside.png',
-                                      height: 28,
-                                      fit: BoxFit.contain,
+                                    child: _NeuSidebarNavItem(
+                                      kind: item.$1,
+                                      label: item.$2,
+                                      active: active,
+                                      busy: busy,
+                                      online: online,
+                                      isDark: isDark,
+                                      onTap: () =>
+                                          setState(() => _selectedIndex = idx),
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ),
-                    if (!compactSidebar)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'WINDOWS DESKTOP HOST',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        itemCount: _navItems.length,
-                        itemBuilder: (context, idx) {
-                          final item = _navItems[idx];
-                          final active = _selectedIndex == idx;
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Tooltip(
-                              message: compactSidebar ? item.$2 : '',
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () =>
-                                    setState(() => _selectedIndex = idx),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 160),
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: compactSidebar ? 0 : 14,
-                                    vertical: 11,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: active
-                                        ? (isDark
-                                            ? AppColors.darkNavIndicator
-                                            : AppColors.lightNavIndicator)
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: compactSidebar
-                                        ? MainAxisAlignment.center
-                                        : MainAxisAlignment.start,
-                                    children: [
-                                      Icon(
-                                        item.$1,
-                                        size: 20,
-                                        color: active
-                                            ? AppColors.brand
-                                            : colors.onSurfaceVariant,
-                                      ),
-                                      if (!compactSidebar) ...[
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            item.$2,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: active
-                                                  ? FontWeight.w800
-                                                  : FontWeight.w600,
-                                              color: active
-                                                  ? AppColors.brand
-                                                  : colors.onSurface,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
+                                  );
+                                }),
                               ),
                             ),
                           );
                         },
                       ),
                     ),
-
-                    // Bottom Agent Status Tile
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Container(
-                        padding: EdgeInsets.all(compactSidebar ? 8 : 12),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest
-                              .withValues(alpha: 0.42),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: AppColors.cardBorder(isDark),
-                          ),
-                        ),
-                        child: compactSidebar
-                            ? IconButton(
-                                tooltip: snap.isServiceRunning
-                                    ? 'Agent Running — Stop'
-                                    : 'Agent Stopped — Start',
-                                onPressed: _serviceBusy
-                                    ? null
-                                    : () => _runServiceAction(
-                                          snap.isServiceRunning
-                                              ? 'Stop service'
-                                              : 'Start service',
-                                          snap.isServiceRunning
-                                              ? widget.bridge.stopService
-                                              : widget.bridge.startService,
-                                        ),
-                                icon: Icon(
-                                  snap.isServiceRunning
-                                      ? Icons.check_circle_rounded
-                                      : Icons.play_circle_fill_rounded,
-                                  color: snap.isServiceRunning
-                                      ? AppColors.success
-                                      : AppColors.warning,
-                                ),
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 8,
-                                        height: 8,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: snap.isServiceRunning
-                                              ? AppColors.success
-                                              : AppColors.danger,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 7),
-                                      Expanded(
-                                        child: Text(
-                                          'Service: ${snap.serviceStatus}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: OutlinedButton(
-                                      onPressed: _serviceBusy
-                                          ? null
-                                          : () => _runServiceAction(
-                                                snap.isServiceRunning
-                                                    ? 'Stop service'
-                                                    : 'Start service',
-                                                snap.isServiceRunning
-                                                    ? widget.bridge.stopService
-                                                    : widget.bridge.startService,
-                                              ),
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                            vertical: 8),
-                                        textStyle: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      child: Text(snap.isServiceRunning
-                                          ? 'Stop Service'
-                                          : 'Start Service'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
 
-              // Main Content Area
-              Expanded(
-                child: Column(
-                  children: [
-                    // Sleek Header Strip
-                    Container(
-                      height: 60,
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkNav : Colors.white,
-                        border: Border(
-                          bottom: BorderSide(
-                            color: AppColors.cardBorder(isDark),
-                          ),
+                // Main Content Area
+                Expanded(
+                  child: Column(
+                    children: [
+                      // Exact Header Bar: NitroQ Pill | Title ... Refresh, Theme, Settings
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(26, 20, 28, 8),
+                        child: Row(
+                          children: [
+                            _NeuBrandPill(
+                              isDark: isDark,
+                              onTap: () => setState(() => _selectedIndex = 0),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              child: Container(
+                                width: 1.5,
+                                height: 22,
+                                decoration: BoxDecoration(
+                                  color: NitroNeuColors.textSecondary(isDark)
+                                      .withValues(alpha: 0.25),
+                                  borderRadius: BorderRadius.circular(1),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                _navItems[_selectedIndex].$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.4,
+                                  color: NitroNeuColors.textPrimary(isDark),
+                                ),
+                              ),
+                            ),
+                            if (_selectedIndex != 0) ...[
+                              NitroPrimaryGradientButton(
+                                onPressed: () => _openPrintDialog(),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 10,
+                                ),
+                                icon: NitroAnimatedIcon(
+                                  kind: NitroIconKind.printDocumentWhite,
+                                  size: 17,
+                                  isDark: isDark,
+                                ),
+                                label: 'Print document',
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            NitroNeuCircleButton(
+                              tooltip: 'Refresh All',
+                              onPressed:
+                                  _refreshing ? null : () => _loadSnapshot(),
+                              child: NitroAnimatedIcon(
+                                kind: NitroIconKind.refresh,
+                                size: 21,
+                                busy: _refreshing,
+                                isDark: isDark,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            NitroNeuCircleButton(
+                              tooltip: snap.settings.darkMode
+                                  ? 'Switch to Light Mode'
+                                  : 'Switch to Dark Mode',
+                              onPressed: () async {
+                                try {
+                                  await widget.bridge.saveSettings(
+                                    startWithWindows:
+                                        snap.settings.startWithWindows,
+                                    minimizeToTrayOnClose:
+                                        snap.settings.minimizeToTrayOnClose,
+                                    startMinimized: snap.settings.startMinimized,
+                                    darkMode: !snap.settings.darkMode,
+                                  );
+                                  await _loadSnapshot(silent: true);
+                                } catch (e) {
+                                  _toast(_formatHostError(e), isError: true);
+                                }
+                              },
+                              child: NitroAnimatedIcon(
+                                kind: NitroIconKind.themeToggle,
+                                size: 22,
+                                isDark: snap.settings.darkMode,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            NitroNeuCircleButton(
+                              tooltip: 'Settings',
+                              isActive: _selectedIndex == 6,
+                              onPressed: () =>
+                                  setState(() => _selectedIndex = 6),
+                              child: NitroAnimatedIcon(
+                                kind: NitroIconKind.settingsPurple,
+                                size: 21,
+                                active: _selectedIndex == 6,
+                                isDark: isDark,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Text(
-                            _navItems[_selectedIndex].$2,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                          const Spacer(),
-                          HostStatusBadge(
-                            label: 'This PC: ${snap.pairing.selectedIp}',
-                            color: AppColors.brand,
-                            icon: Icons.lan_rounded,
-                          ),
-                          const SizedBox(width: 8),
-                          HostStatusBadge(
-                            label: snap.isAgentResponding
-                                ? 'Ready'
-                                : snap.serviceStatus,
-                            color: snap.isAgentResponding
-                                ? AppColors.success
-                                : AppColors.warning,
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            tooltip: snap.settings.darkMode
-                                ? 'Switch to Light Mode'
-                                : 'Switch to Dark Mode',
-                            onPressed: () async {
-                              try {
-                                await widget.bridge.saveSettings(
-                                  startWithWindows:
-                                      snap.settings.startWithWindows,
-                                  minimizeToTrayOnClose:
-                                      snap.settings.minimizeToTrayOnClose,
-                                  startMinimized: snap.settings.startMinimized,
-                                  darkMode: !snap.settings.darkMode,
-                                );
-                                await _loadSnapshot(silent: true);
-                              } catch (e) {
-                                _toast(_formatHostError(e),
-                                    isError: true);
-                              }
-                            },
-                            icon: Icon(
-                              snap.settings.darkMode
-                                  ? Icons.light_mode_rounded
-                                  : Icons.dark_mode_rounded,
-                              size: 20,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Refresh All',
-                            onPressed:
-                                _refreshing ? null : () => _loadSnapshot(),
-                            icon: _refreshing
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.2,
-                                    ),
-                                  )
-                                : const Icon(Icons.refresh_rounded, size: 20),
-                          ),
-                        ],
-                      ),
-                    ),
 
-                    // Active View
-                    Expanded(
-                      child: IndexedStack(
-                        index: _selectedIndex,
-                        children: [
+                      // Active View with gentle fade + 8px vertical slide
+                      Expanded(
+                        child: NitroAnimatedPageSwitch(
+                          index: _selectedIndex,
+                          children: [
                           HostDashboardView(
                             snapshot: snap,
                             serviceBusy: _serviceBusy,
                             onNavigate: (i) =>
                                 setState(() => _selectedIndex = i),
+                            onPrintDocument: () => _openPrintDialog(),
                             onStartService: () => _runServiceAction(
-                                'Start Agent', widget.bridge.startService),
+                                'Start service', widget.bridge.startService),
                             onStopService: () => _runServiceAction(
-                                'Stop Agent', widget.bridge.stopService),
+                                'Stop service', widget.bridge.stopService),
                             onRestartService: () => _runServiceAction(
-                                'Restart Agent', widget.bridge.restartService),
+                                'Restart service', widget.bridge.restartService),
                             onRotatePin: () async {
                               try {
                                 await widget.bridge.rotatePairingCode(
@@ -643,11 +673,44 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                           ),
                           HostPrintersView(
                             printers: snap.printers,
+                            peerHosts: snap.peerHosts,
                             onRefresh: () => _loadSnapshot(),
+                            onSyncPeerHosts: () async {
+                              try {
+                                await widget.bridge.syncPeerHosts();
+                                await _loadSnapshot(silent: true);
+                                _toast('Synced printers from connected Server PCs.');
+                              } catch (e) {
+                                _toast(_formatHostError(e), isError: true);
+                              }
+                            },
+                            onDisconnectPeerHost: (hostId) async {
+                              try {
+                                await widget.bridge.disconnectPeerHost(hostId);
+                                await _loadSnapshot(silent: true);
+                                _toast('Disconnected Server PC.');
+                              } catch (e) {
+                                _toast(_formatHostError(e), isError: true);
+                              }
+                            },
+                            onConnectPrinter: () async {
+                              final msg = await showHostConnectPrinterDialog(
+                                context,
+                                bridge: widget.bridge,
+                              );
+                              if (msg == null || !mounted) return;
+                              await _loadSnapshot(silent: true);
+                              _toast(msg);
+                            },
                             onPrintTestPage: (name) async {
                               try {
-                                final msg =
-                                    await widget.bridge.printTestPage(name);
+                                final matched = snap.printers
+                                    .where((p) => p.name == name)
+                                    .firstOrNull;
+                                final msg = await widget.bridge.printTestPage(
+                                  name,
+                                  remoteHostId: matched?.remoteHostId,
+                                );
                                 await _loadSnapshot(silent: true);
                                 _toast(msg);
                               } catch (e) {
@@ -673,22 +736,8 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                                     isError: true);
                               }
                             },
-                            onPrintPdfFile: (name) async {
-                              try {
-                                final picked =
-                                    await widget.bridge.pickPrintFile();
-                                if (picked == null) return;
-                                final msg = await widget.bridge.printLocalFile(
-                                  printerName: name,
-                                  filePath: picked.path,
-                                );
-                                await _loadSnapshot(silent: true);
-                                _toast(msg);
-                              } catch (e) {
-                                _toast(_formatHostError(e),
-                                    isError: true);
-                              }
-                            },
+                            onPrintPdfFile: (name) =>
+                                _openPrintDialog(printerName: name),
                             onToggleShare: (printer, shared) async {
                               try {
                                 await widget.bridge.togglePrinterShare(
@@ -705,6 +754,15 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                               } catch (e) {
                                 _toast(_formatHostError(e),
                                     isError: true);
+                              }
+                            },
+                            onRemovePrinter: (name) async {
+                              try {
+                                await widget.bridge.removePrinter(name);
+                                await _loadSnapshot(silent: true);
+                                _toast('Removed "$name".');
+                              } catch (e) {
+                                _toast(_formatHostError(e), isError: true);
                               }
                             },
                           ),
@@ -728,7 +786,7 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                                   grantee: grantee,
                                 );
                                 await _loadSnapshot(silent: true);
-                                _toast('Created SMB share "$name".');
+                                _toast('Shared folder "$name" created.');
                               } catch (e) {
                                 _toast(_formatHostError(e),
                                     isError: true);
@@ -738,7 +796,7 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                               try {
                                 await widget.bridge.removeShare(name);
                                 await _loadSnapshot(silent: true);
-                                _toast('Removed SMB share "$name".');
+                                _toast('Removed shared folder "$name".');
                               } catch (e) {
                                 _toast(_formatHostError(e),
                                     isError: true);
@@ -755,6 +813,18 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                             onListFolderEntries: (root, sub) => widget.bridge
                                 .listLocalFolderEntries(
                                     rootPath: root, subPath: sub),
+                            onPrintFile: ({
+                              required String fullPath,
+                              required String fileName,
+                              required int sizeBytes,
+                            }) =>
+                                _openPrintDialog(
+                              filePath: fullPath,
+                              fileName: fileName,
+                              sizeBytes: sizeBytes,
+                            ),
+                            onManageMobileAccess: () =>
+                                setState(() => _selectedIndex = 7),
                           ),
                           HostPairingView(
                             pairing: snap.pairing,
@@ -1052,9 +1122,30 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                             onListFolderEntries: (root, sub) => widget.bridge
                                 .listLocalFolderEntries(
                                     rootPath: root, subPath: sub),
+                            onPrintFile: ({
+                              required String fullPath,
+                              required String fileName,
+                              required int sizeBytes,
+                            }) =>
+                                _openPrintDialog(
+                              filePath: fullPath,
+                              fileName: fileName,
+                              sizeBytes: sizeBytes,
+                            ),
                             onOpenExplorer: (path) async {
                               try {
                                 await widget.bridge.openFolder(path);
+                              } catch (e) {
+                                _toast(_formatHostError(e), isError: true);
+                              }
+                            },
+                            onRemoveWindowsShare: (shareName) async {
+                              try {
+                                await widget.bridge.removeShare(shareName);
+                                await _loadSnapshot(silent: true);
+                                _toast(
+                                  'Stopped Windows network sharing for "$shareName".',
+                                );
                               } catch (e) {
                                 _toast(_formatHostError(e), isError: true);
                               }
@@ -1068,8 +1159,196 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
               ),
             ],
           ),
+              ),
+              if (_dragHovering && !_printDialogOpen)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Container(
+                      color: NitroNeuColors.primaryPurple.withValues(
+                        alpha: isDark ? 0.18 : 0.10,
+                      ),
+                      alignment: Alignment.center,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 28,
+                          vertical: 20,
+                        ),
+                        decoration: BoxDecoration(
+                          color: NitroNeuColors.surface(isDark),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: NitroNeuColors.primaryPurple,
+                            width: 1.8,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.16),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.file_upload_outlined,
+                              size: 42,
+                              color: NitroNeuColors.primaryPurple,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Drop file to print',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: NitroNeuColors.textPrimary(isDark),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'PDF, Photos, Word, Excel & Text',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: NitroNeuColors.textSecondary(isDark),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         );
       },
+    );
+  }
+}
+
+class _NeuBrandPill extends StatefulWidget {
+  const _NeuBrandPill({required this.isDark, required this.onTap});
+
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  State<_NeuBrandPill> createState() => _NeuBrandPillState();
+}
+
+class _NeuBrandPillState extends State<_NeuBrandPill> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+          decoration: BoxDecoration(
+            color: widget.isDark
+                ? Colors.white.withValues(alpha: 0.95)
+                : NitroNeuColors.surface(false),
+            gradient: widget.isDark
+                ? null
+                : const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
+                  ),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: NitroNeuColors.edgeHighlight(widget.isDark),
+              width: 0.9,
+            ),
+            boxShadow:
+                NitroNeuColors.buttonShadows(widget.isDark, hovered: _hovered),
+          ),
+          child: Image.asset(
+            'assets/logos/nitroq_logo_inside.png',
+            height: 32,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+            semanticLabel: 'NitroQ',
+            errorBuilder: (_, __, ___) => Text(
+              'NitroQ',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                fontStyle: FontStyle.italic,
+                letterSpacing: -0.4,
+                color: NitroNeuColors.textPrimary(false),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NeuSidebarNavItem extends StatefulWidget {
+  const _NeuSidebarNavItem({
+    required this.kind,
+    required this.label,
+    required this.active,
+    required this.busy,
+    required this.online,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final NitroIconKind kind;
+  final String label;
+  final bool active;
+  final bool busy;
+  final bool online;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  State<_NeuSidebarNavItem> createState() => _NeuSidebarNavItemState();
+}
+
+class _NeuSidebarNavItemState extends State<_NeuSidebarNavItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: widget.label,
+      waitDuration: const Duration(milliseconds: 220),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: SizedBox(
+            width: 56,
+            height: 50,
+            child: Center(
+              child: NitroAnimatedIcon(
+                kind: widget.kind,
+                size: 36,
+                hovered: _hovered,
+                active: widget.active,
+                busy: widget.busy,
+                online: widget.online,
+                isDark: widget.isDark,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

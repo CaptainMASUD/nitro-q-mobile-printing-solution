@@ -1,5 +1,6 @@
 param(
     [string]$Configuration = "Release",
+    [switch]$SkipFlutterBuild,
     [string]$SignPfxPath = $env:NITROQ_SIGN_PFX_PATH,
     [string]$SignPfxPassword = $env:NITROQ_SIGN_PFX_PASSWORD,
     [string]$SignCertThumbprint = $env:NITROQ_SIGN_CERT_THUMBPRINT,
@@ -64,13 +65,17 @@ Write-Host " Configuration: $Configuration" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. Build Offline Flutter Web UI for WebView2 Host
-Write-Host "`n[1/4] Building NitroQ Flutter Desktop UI (Offline Bundle)..." -ForegroundColor Yellow
-Push-Location $repoRoot
-try {
-    & flutter build web -t lib\main_desktop.dart --release --no-web-resources-cdn
-    if ($LASTEXITCODE -ne 0) { throw "Flutter web desktop UI build failed." }
-} finally {
-    Pop-Location
+if (-not $SkipFlutterBuild) {
+    Write-Host "`n[1/4] Building NitroQ Flutter Desktop UI (Offline Bundle)..." -ForegroundColor Yellow
+    Push-Location $repoRoot
+    try {
+        & flutter build web -t lib\main_desktop.dart --release --no-web-resources-cdn
+        if ($LASTEXITCODE -ne 0) { throw "Flutter web desktop UI build failed." }
+    } finally {
+        Pop-Location
+    }
+} else {
+    Write-Host "`n[1/4] Reusing existing Flutter Desktop UI build in build\web..." -ForegroundColor Yellow
 }
 
 $flutterWebBuild = Join-Path $repoRoot "build\web"
@@ -78,15 +83,14 @@ if (-not (Test-Path (Join-Path $flutterWebBuild "index.html"))) {
     throw "Flutter build\web\index.html not found."
 }
 
-if (Test-Path $hostWebUiDir) {
-    Remove-Item $hostWebUiDir -Recurse -Force | Out-Null
-}
 New-Item -ItemType Directory -Path $hostWebUiDir -Force | Out-Null
-Copy-Item "$flutterWebBuild\*" $hostWebUiDir -Recurse -Force
+& robocopy $flutterWebBuild $hostWebUiDir /MIR /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "Robocopy failed syncing build\web -> $hostWebUiDir (exit code $LASTEXITCODE)." }
+$global:LASTEXITCODE = 0
 
 # 2. Clean Staging
 if (Test-Path $stagingDir) {
-    Remove-Item $stagingDir -Recurse -Force | Out-Null
+    Remove-Item $stagingDir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null
 }
 New-Item -ItemType Directory -Path (Join-Path $stagingDir "host") -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stagingDir "agent") -Force | Out-Null
@@ -138,6 +142,13 @@ $iscc = @(
 if ($iscc) {
     Write-Host "Found Inno Setup at: $iscc" -ForegroundColor Green
     $issFile = Join-Path $scriptDir "UniversalPrintSetup.iss"
+    $pubspecPath = Join-Path $repoRoot "pubspec.yaml"
+    $appVersion = "2.0.0"
+    if (Test-Path $pubspecPath) {
+        $verLine = Select-String -LiteralPath $pubspecPath -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
+        if ($verLine) { $appVersion = $verLine.Matches[0].Groups[1].Value }
+    }
+    $verArg = "/DMyAppVersion=$appVersion"
     if ($hasSigningConfig -and $signToolExe) {
         if (-not [string]::IsNullOrWhiteSpace($SignPfxPath)) {
             $signCmd = if ([string]::IsNullOrWhiteSpace($SignPfxPassword)) {
@@ -149,9 +160,9 @@ if ($iscc) {
             $signCmd = "`"$signToolExe`" sign /fd SHA256 /sha1 `"$SignCertThumbprint`" /tr $TimestampUrl /td SHA256 `$f"
         }
         $signArg = "/S" + '"' + "nitroq=$signCmd" + '"'
-        & $iscc "/DNITROQ_SIGNTOOL=1" $signArg $issFile
+        & $iscc $verArg "/DNITROQ_SIGNTOOL=1" $signArg $issFile
     } else {
-        & $iscc $issFile
+        & $iscc $verArg $issFile
     }
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
     Write-Host "Successfully generated NitroQSetup.exe in: $outputDir" -ForegroundColor Green

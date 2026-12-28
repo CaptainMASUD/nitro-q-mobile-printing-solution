@@ -10,6 +10,7 @@ class FeatureCard extends StatelessWidget {
     required this.subtitle,
     required this.onTap,
     this.tint,
+    this.leadingWidget,
   });
 
   final IconData icon;
@@ -17,6 +18,7 @@ class FeatureCard extends StatelessWidget {
   final String subtitle;
   final VoidCallback onTap;
   final Color? tint;
+  final Widget? leadingWidget;
 
   @override
   Widget build(BuildContext context) {
@@ -27,13 +29,17 @@ class FeatureCard extends StatelessWidget {
     return TappableScale(
       child: Container(
         decoration: BoxDecoration(
-          color: isDark ? colors.surfaceContainer : colors.surface,
-          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? const [Color(0xFF212B49), Color(0xFF19223B)]
+                : const [Color(0xFFF7F9FF), Color(0xFFEEF2FB)],
+          ),
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : colors.outlineVariant.withValues(alpha: 0.4),
-            width: 1,
+            color: AppColors.cardBorder(isDark),
+            width: 0.9,
           ),
           boxShadow: AppColors.subtleShadows(isDark),
         ),
@@ -41,32 +47,29 @@ class FeatureCard extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           splashColor: cardTint.withValues(alpha: 0.1),
           highlightColor: cardTint.withValues(alpha: 0.05),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
                 Container(
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        cardTint.withValues(alpha: 0.18),
-                        cardTint.withValues(alpha: 0.08),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(15),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : const Color(0xFFE5EDFF).withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: cardTint.withValues(alpha: 0.25),
-                      width: 1,
+                      color: AppColors.cardBorder(isDark),
+                      width: 0.8,
                     ),
                   ),
-                  child: Icon(icon, color: cardTint, size: 24),
+                  child: Center(
+                    child: leadingWidget ?? Icon(icon, color: cardTint, size: 24),
+                  ),
                 ),
                 const SizedBox(width: 15),
                 Expanded(

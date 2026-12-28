@@ -9,10 +9,11 @@ import 'package:universal_print/services/document_service.dart';
 import 'package:universal_print/services/windows_connector_service.dart';
 
 class _FakeFileConnector extends WindowsConnectorService {
-  const _FakeFileConnector({this.onRename, this.onDelete});
+  const _FakeFileConnector({this.onRename, this.onDelete, this.onDownload});
 
   final void Function(String path, String newName)? onRename;
   final void Function(String path)? onDelete;
+  final void Function(String path)? onDownload;
 
   @override
   Future<FileSessionUnlockResult> unlockFileSession(
@@ -59,7 +60,7 @@ class _FakeFileConnector extends WindowsConnectorService {
     String? deviceId,
     Duration timeout = const Duration(seconds: 8),
   }) async {
-    if (path == 'Invoices') {
+      if (path == 'Invoices') {
       return const [
         AgentFileItem(
           name: 'Q4_Report.pdf',
@@ -67,6 +68,13 @@ class _FakeFileConnector extends WindowsConnectorService {
           isDirectory: false,
           sizeBytes: 2048,
           extension: 'pdf',
+        ),
+        AgentFileItem(
+          name: 'Old_Sheet.xls',
+          relativePath: 'Invoices/Old_Sheet.xls',
+          isDirectory: false,
+          sizeBytes: 4096,
+          extension: 'xls',
         ),
       ];
     }
@@ -88,6 +96,7 @@ class _FakeFileConnector extends WindowsConnectorService {
     String? deviceId,
     Duration timeout = const Duration(seconds: 30),
   }) async {
+    onDownload?.call(path);
     return Uint8List.fromList('%PDF-1.4\n'.codeUnits);
   }
 
@@ -201,8 +210,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Invoices'), findsOneWidget);
     // FilesRead device must not expose Upload or Create Folder actions
-    expect(find.byIcon(Icons.upload_file_rounded), findsNothing);
-    expect(find.byIcon(Icons.create_new_folder_outlined), findsNothing);
+    expect(find.byTooltip('Upload file to PC'), findsNothing);
+    expect(find.byTooltip('New folder'), findsNothing);
 
     await tester.tap(find.text('Invoices'));
     await tester.pumpAndSettle();
@@ -258,8 +267,8 @@ void main() {
     await tester.tap(find.text('Invoices'));
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.upload_file_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.create_new_folder_outlined), findsOneWidget);
+    expect(find.byTooltip('Upload file to PC'), findsOneWidget);
+    expect(find.byTooltip('New folder'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
     await tester.pumpAndSettle();
@@ -278,5 +287,65 @@ void main() {
     await tester.tap(find.text('Delete').last);
     await tester.pumpAndSettle();
     expect(deletedTarget, equals('Invoices/Q4_Report.pdf'));
+  });
+
+  testWidgets(
+      'HostFilesScreen supports Preview File action and blocks .xls before download',
+      (WidgetTester tester) async {
+    final controller = AppController(AppStorage(inMemory: true));
+    await controller.initialize();
+    await controller.fileSecurity.setFilePin('4321');
+    const host = PrintHost(
+      id: 'h_prev',
+      name: 'Office PC',
+      host: '192.168.1.52',
+      authToken: 'UPD-0123456789abcdef0123456789abcdef',
+      permissionLevel: 'FilesRead',
+      fileSharingEnabled: true,
+    );
+    await controller.saveHost(host, authToken: host.authToken);
+
+    SelectedDocument? previewedDoc;
+    final downloadedPaths = <String>[];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HostFilesScreen(
+          controller: controller,
+          initialHost: host,
+          connector: _FakeFileConnector(
+            onDownload: downloadedPaths.add,
+          ),
+          onPreviewDocument: (doc) async {
+            previewedDoc = doc;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '4321');
+    await tester.tap(find.text('Unlock with PIN'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('OfficeDocs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Invoices'));
+    await tester.pumpAndSettle();
+
+    // Tapping legacy .xls must block upfront without downloading
+    await tester.tap(find.text('Old_Sheet.xls'));
+    await tester.pumpAndSettle();
+    expect(downloadedPaths, isEmpty);
+
+    // Three-dot menu exposes Preview File for supported documents
+    await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Preview File'), findsOneWidget);
+    await tester.tap(find.text('Preview File'));
+    await tester.pumpAndSettle();
+
+    expect(previewedDoc?.name, equals('Q4_Report.pdf'));
+    expect(downloadedPaths, equals(['Invoices/Q4_Report.pdf']));
   });
 }

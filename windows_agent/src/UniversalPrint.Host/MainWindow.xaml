@@ -2,27 +2,37 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="NitroQ — Windows Host &amp; Agent Manager"
-        Height="820"
-        Width="1240"
+        Title="NitroQ — Desktop Print Host"
+        Height="840"
+        Width="1360"
         MinHeight="640"
         MinWidth="960"
         Icon="pack://application:,,,/Assets/NitroQ.ico"
         WindowStartupLocation="CenterScreen"
-        Background="#F7F9FC">
+        Background="#EBEDF9">
     <Grid>
         <wv2:WebView2 x:Name="FlutterWebView" Visibility="Collapsed" />
 
-        <Grid x:Name="LoadingOverlay" Background="#F7F9FC">
+        <Grid x:Name="LoadingOverlay" Background="#EBEDF9">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <Border Background="#FFFFFF"
-                        CornerRadius="20"
-                        Padding="24,18"
-                        BorderBrush="#E2E8F0"
+                <Border Background="#EEF0FC"
+                        CornerRadius="28"
+                        Padding="28,22"
+                        BorderBrush="#FFFFFF"
                         BorderThickness="1">
                     <StackPanel HorizontalAlignment="Center">
+                        <Border CornerRadius="20"
+                                Width="84"
+                                Height="84"
+                                Margin="0,0,0,12"
+                                ClipToBounds="True">
+                            <Border.Background>
+                                <ImageBrush ImageSource="pack://application:,,,/Assets/nitroq_logo_starting.png"
+                                            Stretch="UniformToFill" />
+                            </Border.Background>
+                        </Border>
                         <Image Source="pack://application:,,,/Assets/nitroq_logo_inside.png"
-                               Height="48"
+                               Height="30"
                                Stretch="Uniform"
                                Margin="0,0,0,12" />
                         <TextBlock x:Name="LoadingStatusText"

@@ -19,11 +19,26 @@ public class PrintHistoryService : IPrintHistoryService
     private readonly string _historyFilePath;
     private readonly object _lock = new();
 
-    public PrintHistoryService(IAgentClient agentClient)
+    public PrintHistoryService(IAgentClient agentClient, string? dataDirectory = null)
     {
         _agentClient = agentClient;
-        var dataDir = Environment.ExpandEnvironmentVariables(AgentConstants.DefaultDataDirectory);
-        Directory.CreateDirectory(dataDir);
+        var dataDir = !string.IsNullOrWhiteSpace(dataDirectory)
+            ? dataDirectory
+            : Environment.ExpandEnvironmentVariables(AgentConstants.DefaultDataDirectory);
+        try
+        {
+            Directory.CreateDirectory(dataDir);
+            var probe = Path.Combine(dataDir, ".write_test");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+        }
+        catch
+        {
+            dataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "UniversalPrintAgent");
+            Directory.CreateDirectory(dataDir);
+        }
         _historyFilePath = Path.Combine(dataDir, AgentConstants.PrintHistoryFileName);
     }
 

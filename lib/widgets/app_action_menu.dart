@@ -10,6 +10,7 @@ class AppActionMenuItem<T> {
     required this.value,
     required this.label,
     required this.icon,
+    this.customIcon,
     this.iconColor,
     this.isDestructive = false,
     this.isActive = false,
@@ -19,6 +20,7 @@ class AppActionMenuItem<T> {
   final T value;
   final String label;
   final IconData icon;
+  final Widget? customIcon;
   final Color? iconColor;
   final bool isDestructive;
   final bool isActive;
@@ -59,6 +61,14 @@ List<AppActionMenuItem<String>> buildPrinterMenuItems({
   ];
 }
 
+bool _isActionMenuNeu(BuildContext context) {
+  final surface = Theme.of(context).colorScheme.surface;
+  return Theme.of(context).brightness == Brightness.light
+      ? (surface == const Color(0xFFEEF0FA) ||
+          surface == const Color(0xFFEEF0FC))
+      : surface == const Color(0xFF1B2138);
+}
+
 /// Custom-styled three-dot trigger button that opens a smooth floating popover
 /// action menu aligned to the button and styled to match Universal Print cards.
 class AppActionMenuButton<T> extends StatelessWidget {
@@ -69,6 +79,7 @@ class AppActionMenuButton<T> extends StatelessWidget {
     this.menuTitle,
     this.menuSubtitle,
     this.menuIcon,
+    this.menuIconWidget,
     this.menuAccent = AppColors.brand,
     this.tooltip = 'More options',
     this.compact = false,
@@ -79,6 +90,7 @@ class AppActionMenuButton<T> extends StatelessWidget {
   final String? menuTitle;
   final String? menuSubtitle;
   final IconData? menuIcon;
+  final Widget? menuIconWidget;
   final Color menuAccent;
   final String tooltip;
   final bool compact;
@@ -96,6 +108,7 @@ class AppActionMenuButton<T> extends StatelessWidget {
         menuTitle: menuTitle,
         menuSubtitle: menuSubtitle,
         menuIcon: menuIcon,
+        menuIconWidget: menuIconWidget,
         menuAccent: menuAccent,
       ),
     );
@@ -108,8 +121,71 @@ class AppActionMenuButton<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final neu = _isActionMenuNeu(context);
     final size = compact ? 30.0 : 34.0;
     final radius = compact ? 9.5 : 11.0;
+
+    if (neu) {
+      final neuSize = compact ? 32.0 : 36.0;
+      return TappableScale(
+        scale: 0.92,
+        child: Tooltip(
+          message: tooltip,
+          child: Builder(
+            builder: (btnCtx) => DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: isDark
+                      ? const [Color(0xFF212842), Color(0xFF1B2138)]
+                      : const [Color(0xFFF6F7FE), Color(0xFFEEF0FA)],
+                ),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.065)
+                      : Colors.white.withValues(alpha: 0.80),
+                  width: 0.9,
+                ),
+                boxShadow: isDark
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF040712).withValues(alpha: 0.34),
+                          blurRadius: 9,
+                          offset: const Offset(3, 4),
+                        ),
+                      ]
+                    : [
+                        BoxShadow(
+                          color: const Color(0xFF737DAF).withValues(alpha: 0.19),
+                          blurRadius: 12,
+                          offset: const Offset(4, 6),
+                        ),
+                      ],
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => _openMenu(btnCtx),
+                  child: SizedBox(
+                    width: neuSize,
+                    height: neuSize,
+                    child: Icon(
+                      Icons.more_vert_rounded,
+                      size: compact ? 18 : 19,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return TappableScale(
       scale: 0.92,
@@ -152,6 +228,7 @@ class _ActionMenuPopupRoute<T> extends PopupRoute<T> {
     this.menuTitle,
     this.menuSubtitle,
     this.menuIcon,
+    this.menuIconWidget,
   });
 
   final Rect anchorRect;
@@ -159,6 +236,7 @@ class _ActionMenuPopupRoute<T> extends PopupRoute<T> {
   final String? menuTitle;
   final String? menuSubtitle;
   final IconData? menuIcon;
+  final Widget? menuIconWidget;
   final Color menuAccent;
 
   @override
@@ -223,6 +301,7 @@ class _ActionMenuPopupRoute<T> extends PopupRoute<T> {
                 menuTitle: menuTitle,
                 menuSubtitle: menuSubtitle,
                 menuIcon: menuIcon,
+                menuIconWidget: menuIconWidget,
                 menuAccent: menuAccent,
               ),
             ),
@@ -292,47 +371,61 @@ class _ActionMenuCard<T> extends StatelessWidget {
     this.menuTitle,
     this.menuSubtitle,
     this.menuIcon,
+    this.menuIconWidget,
   });
 
   final List<AppActionMenuItem<T>> items;
   final String? menuTitle;
   final String? menuSubtitle;
   final IconData? menuIcon;
+  final Widget? menuIconWidget;
   final Color menuAccent;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final neu = _isActionMenuNeu(context);
 
     return AppGlassSurface(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(neu ? 24 : 20),
       blurSigma: 14,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.only(bottom: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (menuTitle != null && menuTitle!.trim().isNotEmpty) ...[
               Container(
-                padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.04)
-                    : Colors.white.withValues(alpha: 0.45),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                color: neu
+                    ? (isDark
+                        ? Colors.white.withValues(alpha: 0.03)
+                        : Colors.white.withValues(alpha: 0.35))
+                    : (isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : Colors.white.withValues(alpha: 0.45)),
                 child: Row(
                   children: [
-                    if (menuIcon != null) ...[
+                    if (menuIconWidget != null || menuIcon != null) ...[
                       Container(
-                        width: 28,
-                        height: 28,
+                        width: 34,
+                        height: 34,
                         decoration: BoxDecoration(
-                          color: menuAccent.withValues(
-                            alpha: isDark ? 0.22 : 0.12,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : const Color(0xFFE7EEFC).withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: AppColors.cardBorder(isDark),
+                            width: 0.8,
                           ),
-                          borderRadius: BorderRadius.circular(8.5),
                         ),
-                        child: Icon(menuIcon, size: 15.5, color: menuAccent),
+                        child: Center(
+                          child: menuIconWidget ??
+                              Icon(menuIcon, size: 16, color: menuAccent),
+                        ),
                       ),
                       const SizedBox(width: 9),
                     ],
@@ -410,34 +503,44 @@ class _ActionMenuRow<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final neu = _isActionMenuNeu(context);
     final accent = item.isDestructive
-        ? AppColors.danger
+        ? (neu ? const Color(0xFFFF6068) : AppColors.danger)
         : (item.iconColor ?? AppColors.brand);
+    final rowRadius = neu ? 16.0 : 13.0;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      padding: EdgeInsets.symmetric(horizontal: neu ? 8 : 6, vertical: 2),
       child: Material(
         color: item.isActive
-            ? accent.withValues(alpha: isDark ? 0.12 : 0.065)
+            ? accent.withValues(alpha: isDark ? 0.14 : 0.09)
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(rowRadius),
         child: InkWell(
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(rowRadius),
+          hoverColor: accent.withValues(alpha: isDark ? 0.10 : 0.06),
           splashColor: accent.withValues(alpha: 0.14),
           highlightColor: accent.withValues(alpha: 0.08),
           onTap: () => Navigator.of(context).pop(item.value),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               children: [
                 Container(
-                  width: 31,
-                  height: 31,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
-                    color: accent.withValues(alpha: isDark ? 0.2 : 0.11),
-                    borderRadius: BorderRadius.circular(9.5),
+                    color: item.customIcon != null
+                        ? (isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : const Color(0xFFE7EEFC).withValues(alpha: 0.85))
+                        : accent.withValues(alpha: isDark ? 0.2 : 0.11),
+                    borderRadius: BorderRadius.circular(neu ? 12 : 10),
                   ),
-                  child: Icon(item.icon, size: 17, color: accent),
+                  child: Center(
+                    child: item.customIcon ??
+                        Icon(item.icon, size: 17, color: accent),
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(

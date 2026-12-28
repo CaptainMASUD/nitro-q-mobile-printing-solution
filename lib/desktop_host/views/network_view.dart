@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_ui_kit.dart';
 import '../models/host_models.dart';
+import '../theme/nitro_neumorphic.dart';
 import '../widgets/host_ui_widgets.dart';
+import '../widgets/nitro_3d_icons.dart';
 
 class HostNetworkView extends StatelessWidget {
   const HostNetworkView({
@@ -53,10 +55,13 @@ class HostNetworkView extends StatelessWidget {
                 ],
               ),
             ),
-            OutlinedButton.icon(
+            NitroNeuPillButton(
               onPressed: onRefresh,
-              icon: const Icon(Icons.refresh_rounded, size: 17),
-              label: const Text('Refresh Network'),
+              leading: const NitroAnimatedIcon(
+                kind: NitroIconKind.refresh,
+                size: 17,
+              ),
+              label: 'Refresh Network',
             ),
           ],
         ),
@@ -74,19 +79,29 @@ class HostNetworkView extends StatelessWidget {
                 runSpacing: 12,
                 children: [
                   _SecurityPill(
-                    icon: Icons.https_rounded,
+                    iconWidget: const NitroAnimatedIcon(
+                      kind: NitroIconKind.security,
+                      size: 26,
+                    ),
                     label: 'Encrypted Print Port',
                     value: '${connectionInfo.httpsPort} (Wi-Fi & LAN)',
                     color: AppColors.brand,
                   ),
                   _SecurityPill(
-                    icon: Icons.wifi_find_rounded,
+                    iconWidget: const NitroAnimatedIcon(
+                      kind: NitroIconKind.wifi,
+                      size: 26,
+                      online: true,
+                    ),
                     label: 'Auto-Discovery Port',
                     value: '${connectionInfo.discoveryPort} (Local Network)',
                     color: AppColors.success,
                   ),
-                  _SecurityPill(
-                    icon: Icons.verified_user_rounded,
+                  const _SecurityPill(
+                    iconWidget: NitroAnimatedIcon(
+                      kind: NitroIconKind.pairedDevices,
+                      size: 26,
+                    ),
                     label: 'Saved Passwords',
                     value: 'Protected by Windows',
                     color: AppColors.windowsBlue,
@@ -95,7 +110,7 @@ class HostNetworkView extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'PC Security Fingerprint (SHA-256)',
+                'PC Verification Code',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -108,28 +123,37 @@ class HostNetworkView extends StatelessWidget {
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 11),
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
                       decoration: BoxDecoration(
                         color: colors.surfaceContainerHighest
-                            .withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(12),
+                            .withValues(alpha: 0.42),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      child: SelectableText(
-                        connectionInfo.certificateSha256,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.w600,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SelectableText(
+                          connectionInfo.certificateSha256,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
+                  const SizedBox(width: 10),
+                  NitroNeuPillButton(
                     onPressed: () =>
                         onCopyText(connectionInfo.certificateSha256),
-                    icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text('Copy'),
+                    leading: const NitroAnimatedIcon(
+                      kind: NitroIconKind.copy,
+                      size: 16,
+                    ),
+                    label: 'Copy',
                   ),
                 ],
               ),
@@ -140,7 +164,7 @@ class HostNetworkView extends StatelessWidget {
 
         SectionHeader('WI-FI & NETWORK CONNECTIONS (${adapters.length})'),
         ...adapters.map((a) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 12),
               child: AppSurfaceCard(
                 padding: const EdgeInsets.all(16),
                 borderColor: a.isPreferred
@@ -149,23 +173,28 @@ class HostNetworkView extends StatelessWidget {
                 child: Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(11),
+                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: (a.isPreferred
                                 ? AppColors.brand
                                 : AppColors.windowsBlue)
-                            .withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(14),
+                            .withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: Theme.of(context).brightness ==
+                                    Brightness.dark
+                                ? 0.08
+                                : 0.85,
+                          ),
+                        ),
                       ),
-                      child: Icon(
-                        a.adapterType == 'Wi-Fi'
-                            ? Icons.wifi_rounded
-                            : a.adapterType == 'Mobile Hotspot'
-                                ? Icons.wifi_tethering_rounded
-                                : Icons.lan_rounded,
-                        color: a.isPreferred
-                            ? AppColors.brand
-                            : AppColors.windowsBlue,
+                      child: NitroAnimatedIcon(
+                        kind: a.adapterType == 'Ethernet'
+                            ? NitroIconKind.systemShares
+                            : NitroIconKind.wifi,
+                        size: 30,
+                        online: true,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -214,17 +243,34 @@ class HostNetworkView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
+                    const SizedBox(width: 10),
+                    NitroNeuPillButton(
                       onPressed: () => onCopyText(a.ipAddress),
-                      icon: const Icon(Icons.copy_rounded, size: 15),
-                      label: const Text('Copy IP'),
+                      leading: const NitroAnimatedIcon(
+                        kind: NitroIconKind.copy,
+                        size: 16,
+                      ),
+                      label: 'Copy IP',
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
+                    const SizedBox(width: 10),
+                    NitroPrimaryGradientButton(
                       onPressed: () => onUseForQr(a.ipAddress),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 16),
-                      label: const Text('Use in QR'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      icon: Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: const NitroAnimatedIcon(
+                          kind: NitroIconKind.connectPhone,
+                          size: 15,
+                        ),
+                      ),
+                      label: 'Use in QR',
                     ),
                   ],
                 ),
@@ -237,13 +283,13 @@ class HostNetworkView extends StatelessWidget {
 
 class _SecurityPill extends StatelessWidget {
   const _SecurityPill({
-    required this.icon,
+    required this.iconWidget,
     required this.label,
     required this.value,
     required this.color,
   });
 
-  final IconData icon;
+  final Widget iconWidget;
   final String label;
   final String value;
   final Color color;
@@ -251,17 +297,20 @@ class _SecurityPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
+        color: color.withValues(alpha: isDark ? 0.14 : 0.09),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isDark ? 0.09 : 0.86),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: color),
+          iconWidget,
           const SizedBox(width: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
