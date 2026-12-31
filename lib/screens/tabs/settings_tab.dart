@@ -1,10 +1,14 @@
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
+import '../../config/app_release_config.dart';
 import '../../services/app_controller.dart';
+import '../../services/app_update_service.dart';
 import '../../services/shared_intent_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/host_pairing_helper.dart';
 import '../../widgets/app_transitions.dart';
 import '../../widgets/app_ui_kit.dart';
+import '../../widgets/app_update_dialog.dart';
 import '../../widgets/nitro_mobile_artwork.dart';
 import '../../widgets/shadcn_controls.dart';
 
@@ -12,17 +16,99 @@ const _brand = AppColors.brand;
 
 /// Preferences & Settings tab combining NitroQ soft-neumorphic cards,
 /// custom 3D illustrative clay icons, and crisp shadcn/ui controls.
-class SettingsTab extends StatelessWidget {
+class SettingsTab extends StatefulWidget {
   const SettingsTab({
     super.key,
     required this.controller,
     required this.onOpenPrintHosts,
     this.onOpenSystemPrintSettings,
+    this.onCheckForUpdates,
   });
 
   final AppController controller;
   final VoidCallback onOpenPrintHosts;
   final VoidCallback? onOpenSystemPrintSettings;
+  final VoidCallback? onCheckForUpdates;
+
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  bool _hasFilePin = false;
+  bool _biometricsAvailable = false;
+  bool _biometricsEnabled = true;
+  bool _checkingUpdates = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSecurityPrefs();
+  }
+
+  Future<void> _loadSecurityPrefs() async {
+    try {
+      final hasPin = await widget.controller.fileSecurity.hasFilePin();
+      final bioAvail =
+          await widget.controller.fileSecurity.isBiometricsAvailable();
+      final bioEnabled =
+          await widget.controller.fileSecurity.isBiometricsEnabled();
+      if (!mounted) return;
+      setState(() {
+        _hasFilePin = hasPin;
+        _biometricsAvailable = bioAvail;
+        _biometricsEnabled = bioEnabled;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _manageFilePin() async {
+    final fileHost =
+        widget.controller.hosts.where((h) => h.hasFileAccess).firstOrNull;
+    final updated = await HostPairingHelper.promptSetFilePin(
+      context,
+      widget.controller,
+      host: fileHost,
+      isSyncingExisting: _hasFilePin,
+    );
+    if (!updated || !mounted) return;
+    await _loadSecurityPrefs();
+    if (!mounted) return;
+    showNitroToast(context, 'File Access PIN saved securely.');
+  }
+
+  Future<void> _handleCheckUpdates() async {
+    if (widget.onCheckForUpdates != null) {
+      widget.onCheckForUpdates!();
+      return;
+    }
+    if (_checkingUpdates) return;
+    setState(() => _checkingUpdates = true);
+    try {
+      final service = AppUpdateService();
+      final remote = await service.checkForUpdate(ignoreDismissed: true);
+      if (!mounted) return;
+      if (remote != null) {
+        await showUpdateAvailableDialog(
+          context,
+          release: remote,
+          isDesktop: false,
+          onLater: () => service.dismissRemoteVersion(remote),
+          onDownloadRequested: (_) => showNitroToast(
+            context,
+            'Update link copied for NitroQ v${remote.version}.',
+          ),
+        );
+      } else {
+        showNitroToast(
+          context,
+          'You are on the latest version (v${AppReleaseConfig.currentVersion}).',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdates = false);
+    }
+  }
 
   BoxDecoration _neuCardDecoration(bool isDark, {double radius = 26}) {
     return BoxDecoration(
@@ -73,6 +159,7 @@ class SettingsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenW = MediaQuery.sizeOf(context).width;
@@ -234,10 +321,10 @@ class SettingsTab extends StatelessWidget {
                   type: MaterialType.transparency,
                   child: InkWell(
                     borderRadius: (Platform.isAndroid ||
-                            onOpenSystemPrintSettings != null)
+                            widget.onOpenSystemPrintSettings != null)
                         ? const BorderRadius.vertical(top: Radius.circular(26))
                         : BorderRadius.circular(26),
-                    onTap: onOpenPrintHosts,
+                    onTap: widget.onOpenPrintHosts,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -297,7 +384,8 @@ class SettingsTab extends StatelessWidget {
                   ),
                 ),
               ),
-              if (Platform.isAndroid || onOpenSystemPrintSettings != null) ...[
+              if (Platform.isAndroid ||
+                  widget.onOpenSystemPrintSettings != null) ...[
                 _cardDivider(isDark),
                 TappableScale(
                   scale: 0.985,
@@ -307,7 +395,7 @@ class SettingsTab extends StatelessWidget {
                       borderRadius: const BorderRadius.vertical(
                         bottom: Radius.circular(26),
                       ),
-                      onTap: onOpenSystemPrintSettings ??
+                      onTap: widget.onOpenSystemPrintSettings ??
                           () => SharedIntentService.openSystemPrintSettings(),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -540,6 +628,188 @@ class SettingsTab extends StatelessWidget {
                 ),
                 title: 'On-device vault',
                 subtitle: 'Encrypted locally on device',
+              ),
+              _cardDivider(isDark),
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: _manageFilePin,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    child: Row(
+                      children: [
+                        _iconCradle(
+                          isDark,
+                          const MobileFileClayIcon(
+                            kind: MobileFileIconKind.fileLock,
+                            size: 28,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _hasFilePin
+                                    ? 'Change File Access PIN'
+                                    : 'Set File Access PIN',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 1.5),
+                              Text(
+                                _hasFilePin
+                                    ? '4–8 digit secondary PIN active'
+                                    : 'Protect authorized PC folders',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (_biometricsAvailable) ...[
+                _cardDivider(isDark),
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: () async {
+                      final next = !_biometricsEnabled;
+                      await widget.controller.fileSecurity
+                          .setBiometricsEnabled(next);
+                      if (mounted) setState(() => _biometricsEnabled = next);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                      child: Row(
+                        children: [
+                          _iconCradle(
+                            isDark,
+                            const MobileFileClayIcon(
+                              kind: MobileFileIconKind.securityShield,
+                              size: 28,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Biometric folder unlock',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                    color: colors.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 1.5),
+                                Text(
+                                  'Use fingerprint or face unlock',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ShadSwitch(
+                            value: _biometricsEnabled,
+                            semanticsLabel: 'Biometric folder unlock',
+                            onChanged: (next) async {
+                              await widget.controller.fileSecurity
+                                  .setBiometricsEnabled(next);
+                              if (mounted) {
+                                setState(() => _biometricsEnabled = next);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              _cardDivider(isDark),
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(26),
+                  ),
+                  onTap: _checkingUpdates ? null : _handleCheckUpdates,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    child: Row(
+                      children: [
+                        _iconCradle(
+                          isDark,
+                          const MobileHostClayIcon(
+                            kind: MobileHostIconKind.systemUpdate,
+                            size: 28,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Check for Updates',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 1.5),
+                              Text(
+                                _checkingUpdates
+                                    ? 'Checking GitHub Releases...'
+                                    : 'Installed v${AppReleaseConfig.currentVersion}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

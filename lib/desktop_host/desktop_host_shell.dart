@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../services/app_update_service.dart';
-import '../theme/app_theme.dart';
 import '../utils/user_friendly_error.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/app_update_dialog.dart';
@@ -269,18 +268,19 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
             child: Row(
               children: [
                 Container(
-                  width: 30,
-                  height: 30,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: accent.withValues(alpha: isDark ? 0.22 : 0.14),
                   ),
-                  child: Icon(
-                    isError
-                        ? Icons.error_outline_rounded
-                        : Icons.check_rounded,
-                    color: accent,
-                    size: 17,
+                  child: Center(
+                    child: NitroAnimatedIcon(
+                      kind: isError
+                          ? NitroIconKind.stop
+                          : NitroIconKind.security,
+                      size: 19,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -416,8 +416,10 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Icon(Icons.error_outline_rounded,
-                        size: 44, color: AppColors.danger),
+                    const NitroAnimatedIcon(
+                      kind: NitroIconKind.stop,
+                      size: 44,
+                    ),
                     const SizedBox(height: 12),
                     const Text(
                       'Background Service Unavailable',
@@ -431,10 +433,13 @@ class _DesktopHostShellState extends State<DesktopHostShell> {
                       style: TextStyle(color: colors.onSurfaceVariant),
                     ),
                     const SizedBox(height: 18),
-                    FilledButton.icon(
+                    NitroNeuPillButton(
                       onPressed: () => _loadSnapshot(initial: true),
-                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                      label: const Text('Retry Connection'),
+                      leading: const NitroAnimatedIcon(
+                        kind: NitroIconKind.refresh,
+                        size: 17,
+                      ),
+                      label: 'Retry Connection',
                     ),
                   ],
                 ),

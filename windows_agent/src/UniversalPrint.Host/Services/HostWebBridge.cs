@@ -1094,9 +1094,14 @@ public class HostWebBridge
 
                 case "check_for_updates":
                 {
-                    var url = GetStringParam(req.Params, "manifestUrl")?.Trim()
-                        ?? _settingsService.Settings.UpdateManifestUrl?.Trim()
-                        ?? string.Empty;
+                    const string defaultReleaseFeedUrl =
+                        "https://github.com/CaptainMASUD/nitro-q-mobile-printing-solution/releases/latest/download/latest.json";
+
+                    var rawParamUrl = GetStringParam(req.Params, "manifestUrl")?.Trim();
+                    var savedUrl = _settingsService.Settings.UpdateManifestUrl?.Trim();
+                    var url = !string.IsNullOrWhiteSpace(rawParamUrl)
+                        ? rawParamUrl
+                        : (!string.IsNullOrWhiteSpace(savedUrl) ? savedUrl : defaultReleaseFeedUrl);
                     if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
                     {
                         return BridgeResponse.Fail(req.Id, "Enter a valid HTTPS update manifest URL (e.g. https://example.com/nitroq/version.json).");
@@ -1109,17 +1114,37 @@ public class HostWebBridge
 
                     var currentVersion = GetCurrentHostVersion();
                     var latestVersion = root.TryGetProperty("version", out var vEl) && vEl.ValueKind == JsonValueKind.String
-                        ? vEl.GetString()?.Trim() ?? string.Empty
+                        ? vEl.GetString()?.Trim().TrimStart('v', 'V') ?? string.Empty
                         : string.Empty;
+
                     var installerUrl = root.TryGetProperty("installerUrl", out var uEl) && uEl.ValueKind == JsonValueKind.String
                         ? uEl.GetString()?.Trim() ?? string.Empty
                         : string.Empty;
                     var sha256 = root.TryGetProperty("sha256", out var hEl) && hEl.ValueKind == JsonValueKind.String
                         ? hEl.GetString()?.Trim().ToLowerInvariant() ?? string.Empty
                         : string.Empty;
+
+                    if (root.TryGetProperty("windows", out var winObj) && winObj.ValueKind == JsonValueKind.Object)
+                    {
+                        if (string.IsNullOrWhiteSpace(installerUrl) &&
+                            winObj.TryGetProperty("url", out var wUrl) &&
+                            wUrl.ValueKind == JsonValueKind.String)
+                        {
+                            installerUrl = wUrl.GetString()?.Trim() ?? string.Empty;
+                        }
+                        if (string.IsNullOrWhiteSpace(sha256) &&
+                            winObj.TryGetProperty("sha256", out var wSha) &&
+                            wSha.ValueKind == JsonValueKind.String)
+                        {
+                            sha256 = wSha.GetString()?.Trim().ToLowerInvariant() ?? string.Empty;
+                        }
+                    }
+
                     var notes = root.TryGetProperty("releaseNotes", out var nEl) && nEl.ValueKind == JsonValueKind.String
                         ? nEl.GetString()?.Trim() ?? string.Empty
-                        : string.Empty;
+                        : (root.TryGetProperty("summary", out var sEl) && sEl.ValueKind == JsonValueKind.String
+                            ? sEl.GetString()?.Trim() ?? string.Empty
+                            : string.Empty);
 
                     if (string.IsNullOrWhiteSpace(latestVersion))
                         return BridgeResponse.Fail(req.Id, "Update manifest is missing a version field.");

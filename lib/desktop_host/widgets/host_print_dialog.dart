@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../models/print_job_options.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_glass_popup.dart';
 import '../../widgets/shadcn_controls.dart';
@@ -13,6 +14,7 @@ import '../models/host_models.dart';
 import '../theme/nitro_neumorphic.dart';
 import '../utils/desktop_pdf_converter.dart';
 import 'host_ui_widgets.dart';
+import 'nitro_3d_icons.dart';
 
 Future<({String message, bool queued, int? jobId})?> showHostPrintSetupDialog(
   BuildContext context, {
@@ -32,6 +34,10 @@ Future<({String message, bool queued, int? jobId})?> showHostPrintSetupDialog(
         subtitle:
             'Connect or install a printer in Windows first, then click Refresh.',
         icon: Icons.print_disabled_rounded,
+        iconWidget: const NitroAnimatedIcon(
+          kind: NitroIconKind.printers,
+          size: 30,
+        ),
         accentColor: AppColors.warning,
         maxWidth: 420,
         content: const SizedBox.shrink(),
@@ -249,9 +255,15 @@ class _HostPrintSetupDialogBodyState extends State<_HostPrintSetupDialogBody> {
       );
       return;
     }
-    if (_customPages && _pageRangeCtrl.text.trim().isEmpty) {
-      setState(() => _errorMsg = 'Enter page numbers like 1-3 or 1,4.');
-      return;
+    String? normalizedPageRange;
+    if (_customPages) {
+      final raw = _pageRangeCtrl.text.trim();
+      final parsed = PrintJobOptions.parsePageRange(raw);
+      if (raw.isEmpty || parsed == null || parsed.isEmpty) {
+        setState(() => _errorMsg = 'Enter valid pages like 1-3 or 1, 4.');
+        return;
+      }
+      normalizedPageRange = parsed.map((s) => s.formatted).join(',');
     }
     if (_scheduleLater && !_scheduleDateTime.isAfter(DateTime.now())) {
       setState(
@@ -325,7 +337,7 @@ class _HostPrintSetupDialogBodyState extends State<_HostPrintSetupDialogBody> {
         copies: _copies,
         landscape: _landscape,
         paperSize: _paperSize,
-        pageRange: _customPages ? _pageRangeCtrl.text.trim() : null,
+        pageRange: _customPages ? normalizedPageRange : null,
         fitToPage: _fitToPage,
         priority: _priority,
         scheduledAt: _scheduleLater ? _scheduleDateTime : null,
@@ -734,10 +746,17 @@ class _HostPrintSetupDialogBodyState extends State<_HostPrintSetupDialogBody> {
                 ),
                 const Spacer(),
                 if (_scheduleLater)
-                  OutlinedButton.icon(
+                  NitroNeuPillButton(
                     onPressed: _submitting ? null : _pickScheduleDateTime,
-                    icon: const Icon(Icons.schedule_rounded, size: 15),
-                    label: Text(formatHostDateTime(_scheduleDateTime)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    leading: const NitroAnimatedIcon(
+                      kind: NitroIconKind.history,
+                      size: 16,
+                    ),
+                    label: formatHostDateTime(_scheduleDateTime),
                   ),
               ],
             ),
@@ -809,13 +828,15 @@ class _HostPrintSetupDialogBodyState extends State<_HostPrintSetupDialogBody> {
                       color: Colors.white,
                     ),
                   )
-                : Icon(
-                    _scheduleLater
-                        ? Icons.schedule_send_rounded
-                        : Icons.print_rounded,
-                    size: 17,
-                    color: Colors.white,
-                  ),
+                : (_scheduleLater
+                    ? const NitroAnimatedIcon(
+                        kind: NitroIconKind.history,
+                        size: 17,
+                      )
+                    : const NitroAnimatedIcon(
+                        kind: NitroIconKind.printDocumentWhite,
+                        size: 17,
+                      )),
             label: _scheduleLater ? 'Schedule Print' : 'Print Now',
           ),
         ],

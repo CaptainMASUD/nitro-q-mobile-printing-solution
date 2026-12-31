@@ -37,7 +37,8 @@ class HostFilesScreen extends StatefulWidget {
   State<HostFilesScreen> createState() => _HostFilesScreenState();
 }
 
-class _HostFilesScreenState extends State<HostFilesScreen> {
+class _HostFilesScreenState extends State<HostFilesScreen>
+    with WidgetsBindingObserver {
   PrintHost? _selectedHost;
   List<AgentShareFolder> _shares = const [];
   String? _activeShare;
@@ -53,14 +54,17 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
   bool _securityInitialized = false;
   bool _hasFilePin = false;
   bool _biometricsAvailable = false;
+  bool _biometricsEnabled = true;
   String? _sessionToken;
   String? _deviceId;
   String? _pinError;
+  Timer? _inactivityTimer;
   final TextEditingController _pinCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onControllerChanged);
     final hosts = _pairedHosts;
     if (widget.initialHost != null) {
@@ -74,9 +78,61 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
 
   @override
   void dispose() {
+    _inactivityTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_onControllerChanged);
     _pinCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && _securityInitialized) {
+      unawaited(_recheckSessionOnResume());
+    }
+  }
+
+  Future<void> _recheckSessionOnResume() async {
+    final host = _selectedHost;
+    if (host == null || !_sessionUnlocked) return;
+    final stillUnlocked =
+        await widget.controller.fileSecurity.isHostFileSessionUnlocked(host);
+    if (!stillUnlocked && mounted) {
+      _inactivityTimer?.cancel();
+      setState(() {
+        _sessionUnlocked = false;
+        _sessionToken = null;
+        _shares = const [];
+        _activeShare = null;
+        _entries = const [];
+        _pinError =
+            'File access auto-locked after ${host.sessionTimeoutMinutes} min of inactivity.';
+      });
+    }
+  }
+
+  void _resetInactivityTimer(PrintHost host) {
+    _inactivityTimer?.cancel();
+    widget.controller.fileSecurity.recordActivity(host.id);
+    final mins = host.sessionTimeoutMinutes.clamp(1, 1440);
+    _inactivityTimer = Timer(Duration(minutes: mins), () {
+      if (!mounted || !_sessionUnlocked) return;
+      unawaited(_lockForInactivity(host));
+    });
+  }
+
+  Future<void> _lockForInactivity(PrintHost host) async {
+    await widget.controller.fileSecurity.lockHost(host.id);
+    if (!mounted) return;
+    setState(() {
+      _sessionUnlocked = false;
+      _sessionToken = null;
+      _shares = const [];
+      _activeShare = null;
+      _entries = const [];
+      _pinError =
+          'File access auto-locked after ${host.sessionTimeoutMinutes} min of inactivity.';
+    });
   }
 
   void _onControllerChanged() {
@@ -111,11 +167,14 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
       final hasPin = await widget.controller.fileSecurity.hasFilePin();
       final bioAvail =
           await widget.controller.fileSecurity.isBiometricsAvailable();
+      final bioEnabled =
+          await widget.controller.fileSecurity.isBiometricsEnabled();
       if (!mounted) return;
       setState(() {
         _deviceId = devId;
         _hasFilePin = hasPin;
         _biometricsAvailable = bioAvail;
+        _biometricsEnabled = bioEnabled;
         _securityInitialized = true;
       });
       await _evaluateHostSecurityAndLoad();
@@ -154,7 +213,10 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
     });
 
     if (_sessionUnlocked) {
+      _resetInactivityTimer(host);
       await _loadShares();
+    } else {
+      _inactivityTimer?.cancel();
     }
   }
 
@@ -219,7 +281,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
         sessionToken: _sessionToken,
         deviceId: _deviceId ?? host.deviceId,
       );
-      widget.controller.fileSecurity.recordActivity(host.id);
+      _resetInactivityTimer(host);
       if (!mounted) return;
       setState(() {
         _shares = shares;
@@ -248,7 +310,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
         sessionToken: _sessionToken,
         deviceId: _deviceId ?? host.deviceId,
       );
-      widget.controller.fileSecurity.recordActivity(host.id);
+      _resetInactivityTimer(host);
       if (!mounted) return;
       setState(() {
         _entries = items;
@@ -369,6 +431,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
         _sessionUnlocked = true;
         _sessionToken = unlock.fileSessionToken;
       });
+      _resetInactivityTimer(_selectedHost ?? host);
       await _loadShares();
     } catch (e) {
       await _handleFileError(e);
@@ -378,6 +441,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
   }
 
   Future<void> _lockNow() async {
+    _inactivityTimer?.cancel();
     final host = _selectedHost;
     if (host == null) return;
     await widget.connector.lockFileSession(
@@ -436,7 +500,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
         sessionToken: _sessionToken,
         deviceId: _deviceId ?? host.deviceId,
       );
-      widget.controller.fileSecurity.recordActivity(host.id);
+      _resetInactivityTimer(host);
       _toast('Uploaded "${uploaded.name}" to $share.');
       await _openDirectoryByName(share, _currentPath);
     } catch (e) {
@@ -503,7 +567,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
         sessionToken: _sessionToken,
         deviceId: _deviceId ?? host.deviceId,
       );
-      widget.controller.fileSecurity.recordActivity(host.id);
+      _resetInactivityTimer(host);
       _toast('Created folder "$name".');
       await _openDirectoryByName(share, _currentPath);
     } catch (e) {
@@ -527,7 +591,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
         sessionToken: _sessionToken,
         deviceId: _deviceId ?? host.deviceId,
       );
-      widget.controller.fileSecurity.recordActivity(host.id);
+      _resetInactivityTimer(host);
       if (!mounted) return;
       final savedPath = await FilePicker.platform.saveFile(
         dialogTitle: 'Save ${item.name}',
@@ -1173,7 +1237,7 @@ class _HostFilesScreenState extends State<HostFilesScreen> {
                   label: _hasFilePin ? 'Unlock with PIN' : 'Create File PIN',
                   onTap: _unlockWithPin,
                 ),
-                if (_hasFilePin && _biometricsAvailable) ...[
+                if (_hasFilePin && _biometricsAvailable && _biometricsEnabled) ...[
                   const SizedBox(height: 10),
                   TappableScale(
                     child: SizedBox(

@@ -411,7 +411,8 @@ class _HostSettingsViewState extends State<HostSettingsView> {
                         style: const TextStyle(fontSize: 13),
                         decoration: const InputDecoration(
                           labelText: 'Update Link (HTTPS)',
-                          hintText: 'https://your-domain.com/nitroq/version.json',
+                          hintText:
+                              'Leave blank for default NitroQ GitHub Releases',
                           prefixIcon: Padding(
                             padding: EdgeInsets.all(9),
                             child: NitroAnimatedIcon(
